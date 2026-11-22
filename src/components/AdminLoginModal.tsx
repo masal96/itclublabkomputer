@@ -196,7 +196,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
               <strong className="text-cyan-300">Perbedaan Hak Akses:</strong>
               <ul className="mt-1 space-y-1 text-[11px] text-slate-400 list-disc list-inside">
                 <li><strong>Pembina Utama:</strong> Akses penuh (Reset Absensi, Hapus Anggota, Penilaian/Rapor, Kartu Pembina).</li>
-                <li><strong>Pengurus IT Club:</strong> Bantu operasional Absensi/Kiosk, Kegiatan, Modul, Portofolio, &amp; Inventaris tanpa akses Reset/Nilai.</li>
+                <li><strong>Pengurus IT Club:</strong> Bantu operasional Absensi/Kiosk, Kegiatan, Modul, &amp; Portofolio tanpa akses Reset/Nilai.</li>
               </ul>
             </div>
 

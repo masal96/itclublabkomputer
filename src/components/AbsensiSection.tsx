@@ -118,15 +118,15 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
 
   // Pembina Card Profile (synced from Firestore settings/pembina_card & localStorage)
   const [pembinaProfile, setPembinaProfile] = useState<PembinaCardProfile>(() => {
-    const fallbackName = admin.name || 'Dwi Ambal Aziz, S.Kom';
-    const fallbackNip = admin.nip || '19920514 201903 1 008';
+    const fallbackName = admin.name || 'Dwi Ambal Aziz, S.Kom., Gr.';
+    const fallbackNip = admin.nip || '321072605960009';
     const defaults: PembinaCardProfile = {
       id: 'pembina_card',
       name: fallbackName,
       nip: fallbackNip,
       roleTitle: 'Pembina Lab & IT Club',
-      unit: 'SMP Lab Komputer Terpadu',
-      rfidUid: 'PMB-9901-01',
+      unit: 'Lab Komputer Terpadu',
+      rfidUid: '0149059097',
       qrCodeData: `ITCLUB:PEMBINA:${fallbackNip}:${fallbackName}`,
       avatarUrl:
         admin.avatar ||
@@ -1842,7 +1842,7 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
                             )}
                           </div>
                           <p className="text-[11px] text-slate-300 mt-0.5 truncate">
-                            Wali: <strong className="text-white">{lastScannedStudent.student.parentName || 'Orang Tua / Wali'}</strong> · WA: <span className="font-mono text-emerald-400">{lastScannedStudent.student.parentPhone || lastScannedStudent.student.phone || '0812-3456-7890'}</span>
+                            Wali: <strong className="text-white">{lastScannedStudent.student.parentName || 'Orang Tua / Wali'}</strong> · WA: <span className="font-mono text-emerald-400">{lastScannedStudent.student.parentPhone || lastScannedStudent.student.phone || '-'}</span>
                           </p>
                         </div>
                       </div>

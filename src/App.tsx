@@ -106,7 +106,13 @@ import { getWhatsAppConfig, saveWhatsAppConfig } from './utils/whatsapp';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('beranda');
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(true);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('itclub_theme');
+      if (saved === 'light') return false;
+    } catch {}
+    return true;
+  });
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
   const [joinModalOpen, setJoinModalOpen] = useState<boolean>(false);
   const [verifyCertModalOpen, setVerifyCertModalOpen] = useState<boolean>(() => {
@@ -702,13 +708,21 @@ export default function App() {
     await deleteStaffRoleFromFirestore(email);
   };
 
-  const toggleTheme = () => {
-    setIsDarkMode(!isDarkMode);
-    if (!isDarkMode) {
+  useEffect(() => {
+    try {
+      localStorage.setItem('itclub_theme', isDarkMode ? 'dark' : 'light');
+    } catch {}
+    if (isDarkMode) {
       document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light-theme');
     } else {
       document.documentElement.classList.remove('dark');
+      document.documentElement.classList.add('light-theme');
     }
+  }, [isDarkMode]);
+
+  const toggleTheme = () => {
+    setIsDarkMode((prev) => !prev);
   };
 
   const handleNavigateTab = (tab: string) => {
@@ -729,7 +743,13 @@ export default function App() {
       : 'Portofolio Karya Siswa';
 
   return (
-    <div className={`min-h-screen ${isDarkMode ? 'dark bg-[#080c16] text-slate-100' : 'bg-slate-900 text-slate-100'} flex flex-col font-sans transition-colors duration-200`}>
+    <div
+      className={`min-h-screen ${
+        isDarkMode
+          ? 'dark bg-[#080c16] text-slate-100'
+          : 'light-theme bg-slate-50 text-slate-900'
+      } flex flex-col font-sans transition-colors duration-200`}
+    >
       
       {/* Navigation Bar */}
       <Navbar

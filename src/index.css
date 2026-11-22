@@ -116,3 +116,105 @@
   display: none;
 }
 
+/* ==========================================
+   HIGH-CONTRAST LIGHT MODE (.light-theme)
+   ========================================== */
+.light-theme {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+.light-theme header,
+.light-theme footer {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: #e2e8f0 !important;
+}
+
+.light-theme .tech-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(14, 116, 144, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(14, 116, 144, 0.07) 1px, transparent 1px);
+}
+
+/* Surfaces (exclude printable/ID card previews so printed cards keep their exact dark design) */
+.light-theme [class*="bg-[#080c16]"]:not(.print-card-box):not(.print-card-box *),
+.light-theme [class*="bg-[#060911]"]:not(.print-card-box):not(.print-card-box *),
+.light-theme [class*="bg-[#070b14]"]:not(.print-card-box):not(.print-card-box *),
+.light-theme [class*="bg-[#080d1a]"]:not(.print-card-box):not(.print-card-box *) {
+  background-color: #f1f5f9 !important;
+}
+
+.light-theme [class*="bg-[#0b1120]"]:not(.print-card-box):not(.print-card-box *),
+.light-theme [class*="bg-slate-900"]:not(.print-card-box):not(.print-card-box *),
+.light-theme [class*="bg-slate-950"]:not(.print-card-box):not(.print-card-box *) {
+  background-color: #ffffff !important;
+}
+
+.light-theme [class*="bg-slate-800"]:not(.print-card-box):not(.print-card-box *) {
+  background-color: #e2e8f0 !important;
+}
+
+/* Borders */
+.light-theme [class*="border-slate-800"]:not(.print-card-box):not(.print-card-box *),
+.light-theme [class*="border-slate-700"]:not(.print-card-box):not(.print-card-box *),
+.light-theme [class*="border-cyan-900"]:not(.print-card-box):not(.print-card-box *) {
+  border-color: #cbd5e1 !important;
+}
+
+/* Typography */
+.light-theme .text-white:not(.print-card-box):not(.print-card-box *):not(button[class*="bg-cyan-500"]):not(button[class*="bg-emerald-600"]):not(button[class*="bg-rose-600"]):not(button[class*="bg-violet-600"]):not(button[class*="bg-indigo-600"]) {
+  color: #0f172a !important;
+}
+
+.light-theme .text-slate-100:not(.print-card-box):not(.print-card-box *),
+.light-theme .text-slate-200:not(.print-card-box):not(.print-card-box *),
+.light-theme .text-slate-300:not(.print-card-box):not(.print-card-box *) {
+  color: #1e293b !important;
+}
+
+.light-theme .text-slate-400:not(.print-card-box):not(.print-card-box *),
+.light-theme .text-slate-500:not(.print-card-box):not(.print-card-box *) {
+  color: #475569 !important;
+}
+
+.light-theme .text-cyan-300:not(.print-card-box):not(.print-card-box *),
+.light-theme .text-cyan-400:not(.print-card-box):not(.print-card-box *) {
+  color: #0e7490 !important;
+}
+
+.light-theme .text-teal-300:not(.print-card-box):not(.print-card-box *),
+.light-theme .text-teal-400:not(.print-card-box):not(.print-card-box *) {
+  color: #0f766e !important;
+}
+
+.light-theme .text-violet-300:not(.print-card-box):not(.print-card-box *),
+.light-theme .text-violet-400:not(.print-card-box):not(.print-card-box *) {
+  color: #6d28d9 !important;
+}
+
+.light-theme .text-emerald-300:not(.print-card-box):not(.print-card-box *),
+.light-theme .text-emerald-400:not(.print-card-box):not(.print-card-box *) {
+  color: #047857 !important;
+}
+
+.light-theme .text-amber-300:not(.print-card-box):not(.print-card-box *),
+.light-theme .text-amber-400:not(.print-card-box):not(.print-card-box *) {
+  color: #b45309 !important;
+}
+
+.light-theme input,
+.light-theme textarea,
+.light-theme select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+.light-theme ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+.light-theme ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+
+

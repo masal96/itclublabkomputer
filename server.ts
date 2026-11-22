@@ -184,12 +184,12 @@ function normalizeRfidUid(uid: string): string {
 
 const DEFAULT_PEMBINA_CARD: PembinaCardDoc = {
   id: 'pembina_card',
-  name: 'Dwi Ambal Aziz, S.Kom',
-  nip: '19920514 201903 1 008',
+  name: 'Dwi Ambal Aziz, S.Kom., Gr.',
+  nip: '321072605960009',
   roleTitle: 'Pembina Lab & IT Club',
-  unit: 'SMP Lab Komputer Terpadu',
-  rfidUid: 'PMB-9901-01',
-  qrCodeData: 'ITCLUB:PEMBINA:19920514 201903 1 008:Dwi Ambal Aziz, S.Kom',
+  unit: 'Lab Komputer Terpadu',
+  rfidUid: '0149059097',
+  qrCodeData: 'ITCLUB:PEMBINA:321072605960009:Dwi Ambal Aziz, S.Kom., Gr.',
   avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80',
   email: 'dwiambalaziz@gmail.com',
   phone: '085731731051',

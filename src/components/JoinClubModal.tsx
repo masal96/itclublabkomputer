@@ -74,7 +74,7 @@ export const JoinClubModal: React.FC<JoinClubModalProps> = ({
       qrCodeData: `ITCLUB:${nisn}:${name}:${studentClass}`,
       avatarUrl: avatarUrl || `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=300&auto=format&fit=crop&q=80`,
       email: `${name.toLowerCase().replace(/\s+/g, '.')}@student.sch.id`,
-      phone: phone || '0812-3456-7890',
+      phone: phone.trim(),
       joinedDate: new Date().toISOString().split('T')[0],
       status: 'Aktif',
       position: 'Anggota Baru 2026/2027',

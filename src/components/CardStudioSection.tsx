@@ -79,21 +79,21 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
   const [errorToast, setErrorToast] = useState<string | null>(null);
 
   const [pembinaProfile, setPembinaProfile] = useState<PembinaCardProfile>(() => {
-    const fallbackName = admin.name || 'Dwi Ambal Aziz, S.Kom';
-    const fallbackNip = admin.nip || '19920514 201903 1 008';
+    const fallbackName = admin.name || 'Dwi Ambal Aziz, S.Kom., Gr.';
+    const fallbackNip = admin.nip || '321072605960009';
     const defaults: PembinaCardProfile = {
       id: 'pembina_card',
       name: fallbackName,
       nip: fallbackNip,
       roleTitle: 'Pembina Lab & IT Club',
-      unit: 'SMP Lab Komputer Terpadu',
-      rfidUid: 'PMB-9901-01',
+      unit: 'Lab Komputer Terpadu',
+      rfidUid: '0149059097',
       qrCodeData: `ITCLUB:PEMBINA:${fallbackNip}:${fallbackName}`,
       avatarUrl:
         admin.avatar ||
         'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80',
-      email: admin.email || 'pembina@itclub.sch.id',
-      phone: '0812-0000-1992',
+      email: admin.email || 'dwiambalaziz@gmail.com',
+      phone: '085731731051',
     };
     try {
       const saved = localStorage.getItem('itclub_pembina_card');
@@ -506,7 +506,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
       qrCodeData: `ITCLUB:${newNisn.trim()}:${newName.trim()}:${newClass.trim()}`,
       avatarUrl: newAvatarUrl || `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80`,
       email: `${newName.toLowerCase().replace(/\s+/g, '.')}@student.sch.id`,
-      phone: '0812-3456-7890',
+      phone: newParentPhone.trim() || '',
       parentName: newParentName.trim() || undefined,
       parentPhone: newParentPhone.trim() || undefined,
       joinedDate: new Date().toISOString().split('T')[0],
