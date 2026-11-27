@@ -51,6 +51,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffRole, setNewStaffRole] = useState<AdminRole>('pengurus');
   const [roleSavedMsg, setRoleSavedMsg] = useState<string | null>(null);
+  const [roleError, setRoleError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -143,20 +144,52 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onSaveStaffRole || !newStaffEmail.trim() || !newStaffName.trim()) return;
-    await onSaveStaffRole({
-      email: newStaffEmail.trim().toLowerCase(),
-      name: newStaffName.trim(),
-      role: newStaffRole,
-      addedBy: currentAdmin?.email || PRIMARY_PEMBINA_EMAIL,
-      createdAt: new Date().toISOString(),
-    });
-    setRoleSavedMsg(`Akses ${newStaffRole === 'guru_admin' ? 'Pembina' : 'Pengurus'} untuk ${newStaffEmail} berhasil disimpan.`);
-    setNewStaffEmail('');
-    setNewStaffName('');
-    setTimeout(() => setRoleSavedMsg(null), 3500);
+    setRoleError(null);
+    setRoleSavedMsg(null);
+    try {
+      await onSaveStaffRole({
+        email: newStaffEmail.trim().toLowerCase(),
+        name: newStaffName.trim(),
+        role: newStaffRole,
+        addedBy: currentAdmin?.email || PRIMARY_PEMBINA_EMAIL,
+        createdAt: new Date().toISOString(),
+      });
+      setRoleSavedMsg(`Akses ${newStaffRole === 'guru_admin' ? 'Pembina' : 'Pengurus'} untuk ${newStaffEmail} berhasil disimpan.`);
+      setNewStaffEmail('');
+      setNewStaffName('');
+      setTimeout(() => setRoleSavedMsg(null), 3500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('permission')) {
+        setRoleError(
+          `Perubahan daftar akses Google memerlukan sesi Login Google Pembina Utama (${PRIMARY_PEMBINA_EMAIL}). Silakan keluar lalu masuk kembali melalui tombol Google.`
+        );
+      } else {
+        setRoleError('Gagal menyimpan akses staff. Periksa koneksi internet Anda lalu coba lagi.');
+      }
+    }
+  };
+
+  const handleRemoveStaff = async (email: string) => {
+    if (!onDeleteStaffRole) return;
+    setRoleError(null);
+    setRoleSavedMsg(null);
+    try {
+      await onDeleteStaffRole(email);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('permission')) {
+        setRoleError(
+          `Pencabutan akses memerlukan sesi Login Google Pembina Utama (${PRIMARY_PEMBINA_EMAIL}).`
+        );
+      } else {
+        setRoleError('Gagal mencabut akses staff. Periksa koneksi internet Anda lalu coba lagi.');
+      }
+    }
   };
 
   const isManagingRoles = currentAdmin?.isAuthenticated && currentAdmin.role === 'guru_admin';
+  const isGooglePrimarySession = isManagingRoles && currentAdmin?.authProvider === 'google';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
@@ -199,6 +232,22 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                 <li><strong>Pengurus IT Club:</strong> Bantu operasional Absensi/Kiosk, Kegiatan, Modul, &amp; Portofolio tanpa akses Reset/Nilai.</li>
               </ul>
             </div>
+
+            {!isGooglePrimarySession && (
+              <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 flex items-start gap-2">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  Demi keamanan database, penambahan atau pencabutan akun Google Staff hanya dapat dilakukan saat masuk menggunakan <strong>Akun Google Pembina Utama</strong> ({PRIMARY_PEMBINA_EMAIL}).
+                </span>
+              </div>
+            )}
+
+            {roleError && (
+              <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{roleError}</span>
+              </div>
+            )}
 
             {roleSavedMsg && (
               <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-xs text-emerald-200 flex items-center gap-2">
@@ -277,7 +326,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                     {onDeleteStaffRole && (
                       <button
                         type="button"
-                        onClick={() => onDeleteStaffRole(entry.email)}
+                        onClick={() => handleRemoveStaff(entry.email)}
                         className="p-1 rounded-lg bg-rose-950/50 hover:bg-rose-900 text-rose-300"
                         title="Cabut akses"
                       >

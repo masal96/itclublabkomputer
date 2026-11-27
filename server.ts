@@ -839,7 +839,7 @@ app.post('/api/attendance/tap', handleRfidTap);
 // 6) Get recent attendance logs
 app.get('/api/attendance', async (req: Request, res: Response) => {
   try {
-    const maxLimit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+    const maxLimit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 1000);
     const q = query(collection(db, 'attendance'), orderBy('timestamp', 'desc'), limit(maxLimit));
     const snapshot = await getDocs(q);
     const records: AttendanceDoc[] = [];
@@ -878,7 +878,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       (normalizedNip && normalizeRfidUid(identifier) === normalizedNip) ||
       identifier === '198503152010011002';
 
-    const isPembinaPass = password === pembinaPassword || password === 'guru123';
+    const isPembinaPass = password === pembinaPassword;
 
     if (isPembinaId && isPembinaPass) {
       const token = issueServerSession('guru_admin', pembina.email || 'dwiambalaziz@gmail.com', pembina.name);

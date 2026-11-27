@@ -32,6 +32,7 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
   const [content, setContent] = useState('');
   const [priority, setPriority] = useState<LabAnnouncement['priority']>('Info');
   const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const activeAnnouncements = announcements.filter((a) => a.active);
 
@@ -68,6 +69,7 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
     setSaving(true);
+    setActionError(null);
     try {
       await onSaveAnnouncement({
         id: `ann-${Date.now()}`,
@@ -81,8 +83,28 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
       setTitle('');
       setContent('');
       setPriority('Info');
+    } catch {
+      setActionError('Gagal menerbitkan pengumuman. Periksa koneksi internet Anda lalu coba lagi.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleActive = async (ann: LabAnnouncement) => {
+    setActionError(null);
+    try {
+      await onSaveAnnouncement({ ...ann, active: !ann.active });
+    } catch {
+      setActionError('Gagal mengubah status pengumuman. Periksa koneksi internet Anda lalu coba lagi.');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    setActionError(null);
+    try {
+      await onDeleteAnnouncement(id);
+    } catch {
+      setActionError('Gagal menghapus pengumuman. Periksa koneksi internet Anda lalu coba lagi.');
     }
   };
 
@@ -167,6 +189,18 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
                 </p>
               </div>
             </div>
+
+            {actionError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{actionError}</span>
+                </span>
+                <button type="button" onClick={() => setActionError(null)} className="text-rose-300 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             <form onSubmit={handleAdd} className="space-y-3 p-4 rounded-xl bg-slate-950/80 border border-slate-800 mb-6">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -255,7 +289,7 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => onSaveAnnouncement({ ...ann, active: !ann.active })}
+                      onClick={() => handleToggleActive(ann)}
                       title={ann.active ? 'Sembunyikan' : 'Tampilkan'}
                       className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700"
                     >
@@ -263,7 +297,7 @@ export const AnnouncementBanner: React.FC<AnnouncementBannerProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDeleteAnnouncement(ann.id)}
+                      onClick={() => handleDelete(ann.id)}
                       title="Hapus pengumuman"
                       className="p-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-500/30"
                     >

@@ -229,7 +229,7 @@ export function subscribeToStudents(callback: (students: Student[]) => void): ()
     const unsubscribe = onSnapshot(
       col,
       (snapshot) => {
-        if (!snapshot.empty) {
+        if (!snapshot.empty || !snapshot.metadata.fromCache) {
           const list: Student[] = [];
           snapshot.forEach((d) => {
             list.push(d.data() as Student);
@@ -252,7 +252,7 @@ export function subscribeToStudents(callback: (students: Student[]) => void): ()
 export async function getOrSeedAttendance(): Promise<AttendanceRecord[]> {
   try {
     const attCol = collection(db, 'attendance');
-    const q = query(attCol, orderBy('timestamp', 'desc'), limit(100));
+    const q = query(attCol, orderBy('timestamp', 'desc'), limit(1000));
     const snapshot = await getDocs(q);
 
     if (!snapshot.empty) {
@@ -336,7 +336,7 @@ export function subscribeToAttendanceRecords(
 ): () => void {
   try {
     const attCol = collection(db, 'attendance');
-    const q = query(attCol, orderBy('timestamp', 'desc'), limit(100));
+    const q = query(attCol, orderBy('timestamp', 'desc'), limit(1000));
 
     const unsubscribe = onSnapshot(
       q,
@@ -412,7 +412,7 @@ export function subscribeToSchedules(callback: (schedules: ScheduleItem[]) => vo
     const unsubscribe = onSnapshot(
       col,
       (snapshot) => {
-        if (!snapshot.empty) {
+        if (!snapshot.empty || !snapshot.metadata.fromCache) {
           const list: ScheduleItem[] = [];
           snapshot.forEach((d) => {
             list.push(d.data() as ScheduleItem);
@@ -484,7 +484,7 @@ export function subscribeToPortfolios(callback: (portfolios: PortfolioItem[]) =>
     const unsubscribe = onSnapshot(
       col,
       (snapshot) => {
-        if (!snapshot.empty) {
+        if (!snapshot.empty || !snapshot.metadata.fromCache) {
           const list: PortfolioItem[] = [];
           snapshot.forEach((d) => {
             list.push(d.data() as PortfolioItem);
@@ -556,7 +556,7 @@ export function subscribeToActivities(callback: (activities: ActivityEvent[]) =>
     const unsubscribe = onSnapshot(
       col,
       (snapshot) => {
-        if (!snapshot.empty) {
+        if (!snapshot.empty || !snapshot.metadata.fromCache) {
           const list: ActivityEvent[] = [];
           snapshot.forEach((d) => {
             list.push(d.data() as ActivityEvent);
@@ -702,7 +702,7 @@ export function subscribeToAssessments(
     const unsubscribe = onSnapshot(
       col,
       (snapshot) => {
-        if (!snapshot.empty) {
+        if (!snapshot.empty || !snapshot.metadata.fromCache) {
           const list: StudentAssessment[] = [];
           snapshot.forEach((d) => {
             list.push(d.data() as StudentAssessment);
@@ -942,7 +942,7 @@ export function subscribeToLearningModules(callback: (list: LearningModule[]) =>
     return onSnapshot(
       collection(db, 'learning_modules'),
       (snap) => {
-        if (!snap.empty) {
+        if (!snap.empty || !snap.metadata.fromCache) {
           callback(snap.docs.map((d) => d.data() as LearningModule));
         }
       },

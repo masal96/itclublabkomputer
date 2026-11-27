@@ -80,6 +80,8 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
   const [subNotes, setSubNotes] = useState('');
   const [subSuccess, setSubSuccess] = useState<string | null>(null);
   const [subError, setSubError] = useState<string | null>(null);
+  const [modError, setModError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   const handleCopyCode = (code: string) => {
     navigator.clipboard.writeText(code);
@@ -89,6 +91,7 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
 
   const openAddModule = () => {
     setEditingMod(null);
+    setModError(null);
     setTitle('');
     setTrack('C# .NET');
     setLevel('Dasar');
@@ -105,6 +108,7 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
 
   const openEditModule = (mod: LearningModule) => {
     setEditingMod(mod);
+    setModError(null);
     setTitle(mod.title);
     setTrack(mod.track);
     setLevel(mod.level);
@@ -121,6 +125,7 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
 
   const handleSaveModuleForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModError(null);
     const syllabus = syllabusText
       .split('\n')
       .map((line) => line.trim())
@@ -141,14 +146,28 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
       starterLanguage: starterLanguage.trim() || undefined,
       updatedAt: new Date().toISOString(),
     };
-    await onSaveModule(payload);
-    setShowModuleModal(false);
+    try {
+      await onSaveModule(payload);
+      setShowModuleModal(false);
+    } catch {
+      setModError('Gagal menyimpan modul pembelajaran. Periksa koneksi internet Anda lalu coba lagi.');
+    }
+  };
+
+  const handleDeleteModule = async (id: string) => {
+    setPageError(null);
+    try {
+      await onDeleteModule(id);
+    } catch {
+      setPageError('Gagal menghapus modul pembelajaran. Periksa koneksi internet Anda lalu coba lagi.');
+    }
   };
 
   const handleSubmitTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!submitTargetModule) return;
     setSubError(null);
+    setSubSuccess(null);
 
     const trimmedUrl = subUrl.trim();
     if (!/^https?:\/\//i.test(trimmedUrl)) {
@@ -170,20 +189,38 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
       submittedAt: new Date().toISOString(),
     };
 
-    await onSaveSubmission(newSub);
-    setSubSuccess(`Tugas "${submitTargetModule.title}" atas nama ${newSub.studentName} berhasil dikirim ke Pembina!`);
-    setSubName('');
-    setSubNis('');
-    setSubClass('');
-    setSubUrl('');
-    setSubNotes('');
+    try {
+      await onSaveSubmission(newSub);
+      setSubSuccess(`Tugas "${submitTargetModule.title}" atas nama ${newSub.studentName} berhasil dikirim ke Pembina!`);
+      setSubName('');
+      setSubNis('');
+      setSubClass('');
+      setSubUrl('');
+      setSubNotes('');
+    } catch {
+      setSubError('Gagal mengirim tugas ke server. Pastikan tautan dan data sudah valid lalu coba lagi.');
+    }
   };
 
   const handleReviewSubmission = async (sub: TaskSubmission, status: TaskSubmission['status']) => {
-    await onSaveSubmission({
-      ...sub,
-      status,
-    });
+    setPageError(null);
+    try {
+      await onSaveSubmission({
+        ...sub,
+        status,
+      });
+    } catch {
+      setPageError('Gagal memperbarui status penilaian tugas. Periksa koneksi internet Anda lalu coba lagi.');
+    }
+  };
+
+  const handleDeleteSubmission = async (id: string) => {
+    setPageError(null);
+    try {
+      await onDeleteSubmission(id);
+    } catch {
+      setPageError('Gagal menghapus kiriman tugas. Periksa koneksi internet Anda lalu coba lagi.');
+    }
   };
 
   return (
@@ -244,6 +281,15 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
         </div>
       </div>
 
+      {pageError && (
+        <div className="mb-6 p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 flex items-center justify-between gap-2">
+          <span>{pageError}</span>
+          <button type="button" onClick={() => setPageError(null)} className="text-rose-300 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* TAB 1: MODULES GRID */}
       {activeSubTab === 'modul' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
@@ -282,7 +328,7 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
                         {admin.role === 'guru_admin' && (
                           <button
                             type="button"
-                            onClick={() => onDeleteModule(mod.id)}
+                            onClick={() => handleDeleteModule(mod.id)}
                             title="Hapus modul"
                             className="p-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900 text-rose-300 border border-rose-500/30"
                           >
@@ -451,7 +497,7 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
                         {admin.role === 'guru_admin' && (
                           <button
                             type="button"
-                            onClick={() => onDeleteSubmission(sub.id)}
+                            onClick={() => handleDeleteSubmission(sub.id)}
                             className="p-1 rounded-lg bg-rose-950/50 hover:bg-rose-900 text-rose-300 border border-rose-500/30"
                             title="Hapus"
                           >
@@ -708,6 +754,12 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
             <h3 className="text-lg font-extrabold text-white mb-4">
               {editingMod ? 'Edit Modul Pembelajaran' : 'Tambah Modul Pembelajaran Baru'}
             </h3>
+
+            {modError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+                {modError}
+              </div>
+            )}
 
             <form onSubmit={handleSaveModuleForm} className="space-y-3.5">
               <div>

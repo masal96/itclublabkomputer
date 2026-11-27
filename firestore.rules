@@ -7,7 +7,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Reusable validation primitives
+    // =====================================================
+    // REUSABLE VALIDATION & IDENTITY PRIMITIVES
+    // =====================================================
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -24,101 +26,301 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email == 'dwiambalaziz@gmail.com';
     }
 
+    function isOptionalString(d, field, maxLen) {
+      return !(field in d) || (d[field] is string && d[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(d, field) {
+      return !(field in d) || d[field] is bool;
+    }
+
+    function isOptionalNumber(d, field, minVal, maxVal) {
+      return !(field in d) || (d[field] is number && d[field] >= minVal && d[field] <= maxVal);
+    }
+
+    function isBoundedStringList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    // =====================================================
+    // ENTITY VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP)
+    // =====================================================
     function isValidStudent(d) {
-      return d.id is string && d.id.size() <= 128
+      return d.keys().hasAll(['id', 'nisn', 'name', 'class', 'division', 'rfidUid', 'qrCodeData', 'status'])
+        && d.keys().hasOnly([
+          'id', 'nisn', 'name', 'class', 'division', 'rfidUid', 'qrCodeData',
+          'avatarUrl', 'email', 'phone', 'parentName', 'parentPhone',
+          'joinedDate', 'status', 'position'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
         && d.name is string && d.name.size() >= 1 && d.name.size() <= 160
         && d.nisn is string && d.nisn.size() <= 60
         && d.class is string && d.class.size() <= 80
         && d.division is string && d.division.size() <= 80
         && d.rfidUid is string && d.rfidUid.size() <= 80
         && d.qrCodeData is string && d.qrCodeData.size() <= 300
-        && d.status in ['Aktif', 'Alumni', 'Pengurus'];
+        && d.status in ['Aktif', 'Alumni', 'Pengurus']
+        && isOptionalString(d, 'avatarUrl', 900000)
+        && isOptionalString(d, 'email', 160)
+        && isOptionalString(d, 'phone', 40)
+        && isOptionalString(d, 'parentName', 160)
+        && isOptionalString(d, 'parentPhone', 40)
+        && isOptionalString(d, 'joinedDate', 40)
+        && isOptionalString(d, 'position', 120);
     }
 
     function isValidAttendance(d) {
-      return d.id is string && d.id.size() <= 128
-        && d.timestamp is string && d.timestamp.size() <= 64
-        && d.studentId is string && d.studentId.size() <= 128
-        && d.studentName is string && d.studentName.size() <= 160
+      return d.keys().hasAll(['id', 'timestamp', 'studentId', 'studentName', 'method', 'status'])
+        && d.keys().hasOnly([
+          'id', 'timestamp', 'studentId', 'studentName', 'class', 'nisn', 'division',
+          'method', 'status', 'tapType', 'sessionTitle', 'notes', 'parentPhone',
+          'waSent', 'isPembina'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
+        && d.timestamp is string && d.timestamp.size() >= 1 && d.timestamp.size() <= 64
+        && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 128
+        && d.studentName is string && d.studentName.size() >= 1 && d.studentName.size() <= 160
         && d.method in ['RFID', 'QR Code', 'Manual']
-        && d.status in ['Hadir', 'Terlambat', 'Izin'];
+        && d.status in ['Hadir', 'Terlambat', 'Izin']
+        && (!('tapType' in d) || d.tapType in ['Masuk', 'Pulang'])
+        && isOptionalString(d, 'class', 80)
+        && isOptionalString(d, 'nisn', 60)
+        && isOptionalString(d, 'division', 80)
+        && isOptionalString(d, 'sessionTitle', 200)
+        && isOptionalString(d, 'notes', 500)
+        && isOptionalString(d, 'parentPhone', 40)
+        && isOptionalBool(d, 'waSent')
+        && isOptionalBool(d, 'isPembina');
     }
 
     function isValidSchedule(d) {
-      return d.id is string && d.id.size() <= 128
+      return d.keys().hasAll(['id', 'day', 'startTime', 'endTime', 'title'])
+        && d.keys().hasOnly([
+          'id', 'day', 'startTime', 'endTime', 'title',
+          'category', 'instructor', 'room', 'capacity', 'description'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 180
-        && d.day is string && d.day.size() <= 20
+        && d.day is string && d.day.size() >= 1 && d.day.size() <= 20
         && d.startTime is string && d.startTime.size() <= 20
-        && d.endTime is string && d.endTime.size() <= 20;
+        && d.endTime is string && d.endTime.size() <= 20
+        && isOptionalString(d, 'category', 60)
+        && isOptionalString(d, 'instructor', 160)
+        && isOptionalString(d, 'room', 80)
+        && isOptionalNumber(d, 'capacity', 0, 500)
+        && isOptionalString(d, 'description', 1000);
     }
 
     function isValidPortfolio(d) {
-      return d.id is string && d.id.size() <= 128
+      return d.keys().hasAll(['id', 'title', 'description', 'studentAuthors'])
+        && d.keys().hasOnly([
+          'id', 'title', 'category', 'description', 'studentAuthors',
+          'gradeClass', 'imageUrl', 'demoUrl', 'githubUrl', 'featured',
+          'date', 'techTags'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 180
         && d.description is string && d.description.size() <= 2000
-        && d.studentAuthors is list && d.studentAuthors.size() <= 15;
+        && isBoundedStringList(d.studentAuthors, 15)
+        && isOptionalString(d, 'category', 80)
+        && isOptionalString(d, 'gradeClass', 80)
+        && isOptionalString(d, 'imageUrl', 900000)
+        && isOptionalString(d, 'demoUrl', 500)
+        && isOptionalString(d, 'githubUrl', 500)
+        && isOptionalBool(d, 'featured')
+        && isOptionalString(d, 'date', 60)
+        && (!('techTags' in d) || isBoundedStringList(d.techTags, 20));
     }
 
     function isValidActivity(d) {
-      return d.id is string && d.id.size() <= 128
+      return d.keys().hasAll(['id', 'title', 'description', 'status'])
+        && d.keys().hasOnly([
+          'id', 'title', 'date', 'time', 'location', 'description',
+          'speaker', 'category', 'status', 'registeredCount', 'maxParticipants'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 180
         && d.description is string && d.description.size() <= 2000
-        && d.status in ['Mendatang', 'Sedang Berlangsung', 'Selesai'];
+        && d.status in ['Mendatang', 'Sedang Berlangsung', 'Selesai']
+        && isOptionalString(d, 'date', 60)
+        && isOptionalString(d, 'time', 60)
+        && isOptionalString(d, 'location', 160)
+        && isOptionalString(d, 'speaker', 160)
+        && isOptionalString(d, 'category', 80)
+        && isOptionalNumber(d, 'registeredCount', 0, 10000)
+        && isOptionalNumber(d, 'maxParticipants', 1, 10000);
     }
 
     function isValidAssessment(d) {
-      return d.id is string && d.id.size() <= 128
-        && d.studentId is string && d.studentId.size() <= 128
-        && d.studentName is string && d.studentName.size() <= 160
+      return d.keys().hasAll(['id', 'studentId', 'studentName', 'nisn', 'finalScore', 'grade', 'published'])
+        && d.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'nisn', 'class', 'division', 'period',
+          'assessmentDate', 'attendanceScore', 'materialScore', 'practiceScore',
+          'creativityScore', 'finalScore', 'grade', 'predicate', 'projectTitle',
+          'coachNotes', 'recommendation', 'instructorName', 'published',
+          'waSent', 'waSentAt', 'updatedAt'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
+        && d.studentId is string && d.studentId.size() >= 1 && d.studentId.size() <= 128
+        && d.studentName is string && d.studentName.size() >= 1 && d.studentName.size() <= 160
         && d.nisn is string && d.nisn.size() <= 60
         && d.finalScore is number && d.finalScore >= 0 && d.finalScore <= 100
         && d.grade in ['A', 'B', 'C', 'D']
-        && d.published is bool;
+        && d.published is bool
+        && isOptionalString(d, 'class', 80)
+        && isOptionalString(d, 'division', 80)
+        && isOptionalString(d, 'period', 80)
+        && isOptionalString(d, 'assessmentDate', 40)
+        && isOptionalNumber(d, 'attendanceScore', 0, 100)
+        && isOptionalNumber(d, 'materialScore', 0, 100)
+        && isOptionalNumber(d, 'practiceScore', 0, 100)
+        && isOptionalNumber(d, 'creativityScore', 0, 100)
+        && isOptionalString(d, 'predicate', 80)
+        && isOptionalString(d, 'projectTitle', 240)
+        && isOptionalString(d, 'coachNotes', 1500)
+        && isOptionalString(d, 'recommendation', 1000)
+        && isOptionalString(d, 'instructorName', 160)
+        && isOptionalBool(d, 'waSent')
+        && isOptionalString(d, 'waSentAt', 64)
+        && isOptionalString(d, 'updatedAt', 64);
     }
 
     function isValidActivityRegistration(d) {
-      return d.id is string && d.id.size() <= 128
-        && d.activityId is string && d.activityId.size() <= 128
+      return d.keys().hasAll([
+          'id', 'activityId', 'activityTitle', 'participantName',
+          'participantClass', 'participantWhatsapp', 'reason', 'preferredChannel', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'activityId', 'activityTitle', 'participantName',
+          'participantClass', 'participantWhatsapp', 'reason', 'preferredChannel', 'createdAt'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
+        && d.activityId is string && d.activityId.size() >= 1 && d.activityId.size() <= 128
+        && d.activityTitle is string && d.activityTitle.size() >= 1 && d.activityTitle.size() <= 200
         && d.participantName is string && d.participantName.size() >= 1 && d.participantName.size() <= 120
         && d.participantClass is string && d.participantClass.size() >= 1 && d.participantClass.size() <= 80
         && d.participantWhatsapp is string && d.participantWhatsapp.size() >= 6 && d.participantWhatsapp.size() <= 30
         && d.reason is string && d.reason.size() >= 1 && d.reason.size() <= 1000
-        && d.preferredChannel in ['whatsapp', 'email'];
+        && d.preferredChannel in ['whatsapp', 'email']
+        && d.createdAt is string && d.createdAt.size() <= 64;
     }
 
     function isValidLearningModule(d) {
-      return d.id is string && d.id.size() <= 128
+      return d.keys().hasAll(['id', 'title', 'track', 'level', 'description', 'syllabus'])
+        && d.keys().hasOnly([
+          'id', 'title', 'track', 'level', 'duration', 'lessons', 'description',
+          'syllabus', 'starterCode', 'starterLanguage', 'pdfUrl', 'videoUrl', 'updatedAt'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 180
         && d.track is string && d.track.size() <= 80
         && d.level in ['Dasar', 'Menengah', 'Lanjutan']
         && d.description is string && d.description.size() <= 2000
-        && d.syllabus is list && d.syllabus.size() <= 30;
+        && isBoundedStringList(d.syllabus, 30)
+        && isOptionalString(d, 'duration', 60)
+        && isOptionalNumber(d, 'lessons', 1, 200)
+        && isOptionalString(d, 'starterCode', 12000)
+        && isOptionalString(d, 'starterLanguage', 40)
+        && isOptionalString(d, 'pdfUrl', 500)
+        && isOptionalString(d, 'videoUrl', 500)
+        && isOptionalString(d, 'updatedAt', 64);
     }
 
     function isValidTaskSubmission(d) {
-      return d.id is string && d.id.size() <= 128
-        && d.moduleId is string && d.moduleId.size() <= 128
+      return d.keys().hasAll(['id', 'moduleId', 'studentName', 'nisn', 'projectUrl', 'status'])
+        && d.keys().hasOnly([
+          'id', 'moduleId', 'moduleTitle', 'studentName', 'nisn', 'studentClass',
+          'division', 'projectUrl', 'notes', 'status', 'feedback', 'score', 'submittedAt'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
+        && d.moduleId is string && d.moduleId.size() >= 1 && d.moduleId.size() <= 128
         && d.studentName is string && d.studentName.size() >= 1 && d.studentName.size() <= 120
         && d.nisn is string && d.nisn.size() >= 1 && d.nisn.size() <= 40
         && d.projectUrl is string && d.projectUrl.size() >= 5 && d.projectUrl.size() <= 500
-        && d.status in ['Menunggu', 'Dinilai', 'Perlu Revisi'];
+        && d.status in ['Menunggu', 'Dinilai', 'Perlu Revisi']
+        && isOptionalString(d, 'moduleTitle', 200)
+        && isOptionalString(d, 'studentClass', 60)
+        && isOptionalString(d, 'division', 80)
+        && isOptionalString(d, 'notes', 1000)
+        && isOptionalString(d, 'feedback', 1000)
+        && isOptionalNumber(d, 'score', 0, 100)
+        && isOptionalString(d, 'submittedAt', 64);
     }
 
     function isValidAnnouncement(d) {
-      return d.id is string && d.id.size() <= 128
+      return d.keys().hasAll(['id', 'title', 'content', 'priority', 'active'])
+        && d.keys().hasOnly(['id', 'title', 'content', 'priority', 'active', 'authorName', 'createdAt'])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
         && d.content is string && d.content.size() >= 1 && d.content.size() <= 800
         && d.priority in ['Info', 'Penting', 'Lomba', 'Libur']
-        && d.active is bool;
+        && d.active is bool
+        && isOptionalString(d, 'authorName', 120)
+        && isOptionalString(d, 'createdAt', 64);
     }
 
     function isValidStaffRole(d) {
-      return d.email is string && d.email.size() >= 5 && d.email.size() <= 160
+      return d.keys().hasAll(['email', 'name', 'role'])
+        && d.keys().hasOnly(['email', 'name', 'role', 'addedBy', 'createdAt'])
+        && d.email is string && d.email.size() >= 5 && d.email.size() <= 160
         && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
-        && d.role in ['guru_admin', 'pengurus'];
+        && d.role in ['guru_admin', 'pengurus']
+        && isOptionalString(d, 'addedBy', 160)
+        && isOptionalString(d, 'createdAt', 64);
     }
 
-    // 1. Students collection (Lab members)
+    function isAllowedSettingId(settingId) {
+      return settingId in ['whatsapp', 'pembina_card', 'coach_contact', 'attendance_meta', 'announcements_meta'];
+    }
+
+    function isValidSetting(settingId, d) {
+      return (
+        settingId == 'whatsapp' &&
+        d.keys().hasOnly(['id', 'mode', 'provider', 'apiKey', 'customEndpoint', 'enabled', 'updatedAt']) &&
+        d.mode in ['gateway', 'direct'] &&
+        d.provider in ['fonnte', 'custom', 'demo'] &&
+        d.enabled is bool &&
+        isOptionalString(d, 'id', 40) &&
+        isOptionalString(d, 'apiKey', 300) &&
+        isOptionalString(d, 'customEndpoint', 500) &&
+        isOptionalString(d, 'updatedAt', 64)
+      ) || (
+        settingId == 'pembina_card' &&
+        d.keys().hasOnly(['id', 'name', 'nip', 'roleTitle', 'unit', 'rfidUid', 'qrCodeData', 'avatarUrl', 'email', 'phone', 'updatedAt']) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 160 &&
+        d.nip is string && d.nip.size() <= 60 &&
+        isOptionalString(d, 'id', 40) &&
+        isOptionalString(d, 'roleTitle', 120) &&
+        isOptionalString(d, 'unit', 120) &&
+        isOptionalString(d, 'rfidUid', 80) &&
+        isOptionalString(d, 'qrCodeData', 300) &&
+        isOptionalString(d, 'avatarUrl', 900000) &&
+        isOptionalString(d, 'email', 160) &&
+        isOptionalString(d, 'phone', 40) &&
+        isOptionalString(d, 'updatedAt', 64)
+      ) || (
+        settingId == 'coach_contact' &&
+        d.keys().hasOnly(['id', 'coachName', 'coachWhatsapp', 'coachEmail', 'updatedAt']) &&
+        d.coachName is string && d.coachName.size() >= 1 && d.coachName.size() <= 160 &&
+        d.coachWhatsapp is string && d.coachWhatsapp.size() <= 40 &&
+        d.coachEmail is string && d.coachEmail.size() <= 160 &&
+        isOptionalString(d, 'id', 40) &&
+        isOptionalString(d, 'updatedAt', 64)
+      ) || (
+        (settingId == 'attendance_meta' || settingId == 'announcements_meta') &&
+        d.keys().hasOnly(['seeded', 'seededAt', 'lastResetAt', 'deletedCount']) &&
+        isOptionalBool(d, 'seeded') &&
+        isOptionalString(d, 'seededAt', 64) &&
+        isOptionalString(d, 'lastResetAt', 64) &&
+        isOptionalNumber(d, 'deletedCount', 0, 100000)
+      );
+    }
+
+    // =====================================================
+    // COLLECTION RULES
+    // =====================================================
+
+    // 1. Students collection (Lab members + self registration)
     match /students/{studentId} {
       allow list: if true;
       allow get: if isValidId(studentId);
@@ -158,11 +360,11 @@ service cloud.firestore {
       allow delete: if isValidId(activityId);
     }
 
-    // 6. Lab Settings (Pembina card, coach contact, WhatsApp gateway, metadata)
+    // 6. Lab Settings (Block public collection listing; restrict to exact known config IDs & strict schemas)
     match /settings/{settingId} {
-      allow list: if true;
-      allow get: if isValidId(settingId);
-      allow create, update: if isValidId(settingId);
+      allow list: if isPrimaryPembina();
+      allow get: if isValidId(settingId) && isAllowedSettingId(settingId);
+      allow create, update: if isValidId(settingId) && isAllowedSettingId(settingId) && isValidSetting(settingId, incoming());
       allow delete: if isPrimaryPembina() && isValidId(settingId);
     }
 
@@ -206,12 +408,12 @@ service cloud.firestore {
       allow delete: if isValidId(announcementId);
     }
 
-    // 14. Multi-Role Staff Access (Pembina & Pengurus Google emails)
+    // 12. Multi-Role Staff Access (Strictly hardened: only verified Primary Pembina can list/write/delete)
     match /staff_roles/{emailKey} {
-      allow list: if true;
-      allow get: if isValidId(emailKey);
-      allow create, update: if isValidId(emailKey) && isValidStaffRole(incoming());
-      allow delete: if isValidId(emailKey);
+      allow list: if isPrimaryPembina();
+      allow get: if isSignedIn() && isValidId(emailKey);
+      allow create, update: if isPrimaryPembina() && isValidId(emailKey) && isValidStaffRole(incoming());
+      allow delete: if isPrimaryPembina() && isValidId(emailKey);
     }
 
     // Connection test document

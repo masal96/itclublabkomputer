@@ -292,7 +292,7 @@ export default function App() {
     });
 
     const unsubStudents = subscribeToStudents((liveStudents) => {
-      if (liveStudents && liveStudents.length > 0) {
+      if (Array.isArray(liveStudents)) {
         setStudents(liveStudents);
       }
     });
@@ -314,7 +314,7 @@ export default function App() {
 
     // 4. Fetch or seed schedules & subscribe in real-time
     getOrSeedSchedules().then((serverSchedules) => {
-      if (serverSchedules && serverSchedules.length > 0) {
+      if (Array.isArray(serverSchedules)) {
         setScheduleList(serverSchedules);
       }
     }).catch((err) => {
@@ -322,14 +322,14 @@ export default function App() {
     });
 
     const unsubSchedules = subscribeToSchedules((liveSchedules) => {
-      if (liveSchedules && liveSchedules.length > 0) {
+      if (Array.isArray(liveSchedules)) {
         setScheduleList(liveSchedules);
       }
     });
 
     // 5. Fetch or seed portfolios & subscribe in real-time
     getOrSeedPortfolios().then((serverPortfolios) => {
-      if (serverPortfolios && serverPortfolios.length > 0) {
+      if (Array.isArray(serverPortfolios)) {
         setPortfolioList(serverPortfolios);
       }
     }).catch((err) => {
@@ -337,14 +337,14 @@ export default function App() {
     });
 
     const unsubPortfolios = subscribeToPortfolios((livePortfolios) => {
-      if (livePortfolios && livePortfolios.length > 0) {
+      if (Array.isArray(livePortfolios)) {
         setPortfolioList(livePortfolios);
       }
     });
 
     // 6. Fetch or seed activities & subscribe in real-time
     getOrSeedActivities().then((serverActivities) => {
-      if (serverActivities && serverActivities.length > 0) {
+      if (Array.isArray(serverActivities)) {
         setActivityList(serverActivities);
       }
     }).catch((err) => {
@@ -352,35 +352,15 @@ export default function App() {
     });
 
     const unsubActivities = subscribeToActivities((liveActivities) => {
-      if (liveActivities && liveActivities.length > 0) {
+      if (Array.isArray(liveActivities)) {
         setActivityList(liveActivities);
-      }
-    });
-
-    // 6. Sync WhatsApp Gateway configuration across devices via Cloud Firestore
-    getWhatsAppConfigFromFirestore()
-      .then((serverConfig) => {
-        if (serverConfig && (serverConfig.apiKey || serverConfig.mode)) {
-          saveWhatsAppConfig(serverConfig);
-        } else {
-          const local = getWhatsAppConfig();
-          if (local && local.apiKey) {
-            saveWhatsAppConfigToFirestore(local).catch(console.warn);
-          }
-        }
-      })
-      .catch((err) => console.warn('Firestore getWhatsAppConfig error:', err));
-
-    const unsubWaConfig = subscribeToWhatsAppConfig((liveWaConfig) => {
-      if (liveWaConfig) {
-        saveWhatsAppConfig(liveWaConfig);
       }
     });
 
     // 7. Fetch or seed student assessments & subscribe in real-time
     getOrSeedAssessments()
       .then((serverAssessments) => {
-        if (serverAssessments && serverAssessments.length > 0) {
+        if (Array.isArray(serverAssessments)) {
           setAssessments(serverAssessments);
         }
       })
@@ -389,7 +369,7 @@ export default function App() {
       });
 
     const unsubAssessments = subscribeToAssessments((liveAssessments) => {
-      if (liveAssessments && liveAssessments.length > 0) {
+      if (Array.isArray(liveAssessments)) {
         setAssessments(liveAssessments);
       }
     });
@@ -397,7 +377,7 @@ export default function App() {
     // 8. Learning Modules & Task Submissions
     getOrSeedLearningModules()
       .then((mods) => {
-        if (mods && mods.length > 0) setLearningModules(mods);
+        if (Array.isArray(mods)) setLearningModules(mods);
       })
       .catch((err) => console.warn('Firestore getOrSeedLearningModules error:', err));
     const unsubModules = subscribeToLearningModules((liveMods) => {
@@ -410,19 +390,14 @@ export default function App() {
     // 9. Announcements
     getOrSeedAnnouncements()
       .then((list) => {
-        if (list && list.length > 0) setAnnouncements(list);
+        if (Array.isArray(list)) setAnnouncements(list);
       })
       .catch((err) => console.warn('Firestore getOrSeedAnnouncements error:', err));
     const unsubAnnouncements = subscribeToAnnouncements((liveList) => {
       if (Array.isArray(liveList)) setAnnouncements(liveList);
     });
 
-    // 11. Multi-Role Staff Access
-    const unsubStaffRoles = subscribeToStaffRoles((liveRoles) => {
-      if (Array.isArray(liveRoles)) setStaffRoles(liveRoles);
-    });
-
-    // 12. Sync Pembina Profile & Coach Contact across Navbar, Login, Footer, Reports
+    // 10. Sync Pembina Profile & Coach Contact across Navbar, Login, Footer, Reports
     getPembinaCardFromFirestore()
       .then((p) => {
         if (p) setPembinaProfile((prev) => ({ ...prev, ...p }));
@@ -447,16 +422,55 @@ export default function App() {
       unsubSchedules();
       unsubPortfolios();
       unsubActivities();
-      unsubWaConfig();
       unsubAssessments();
       unsubModules();
       unsubSubmissions();
       unsubAnnouncements();
-      unsubStaffRoles();
       unsubPembina();
       unsubCoachContact();
     };
   }, []);
+
+  // Sensitive Admin-Only Subscriptions (WhatsApp API Config & Google Staff Roles)
+  useEffect(() => {
+    if (!admin.isAuthenticated) {
+      setStaffRoles([]);
+      return;
+    }
+
+    // Load WhatsApp Gateway config only for authenticated Pembina/Pengurus sessions
+    getWhatsAppConfigFromFirestore()
+      .then((serverConfig) => {
+        if (serverConfig && (serverConfig.apiKey || serverConfig.mode)) {
+          saveWhatsAppConfig(serverConfig);
+        } else {
+          const local = getWhatsAppConfig();
+          if (local && local.apiKey) {
+            saveWhatsAppConfigToFirestore(local).catch(console.warn);
+          }
+        }
+      })
+      .catch((err) => console.warn('Firestore getWhatsAppConfig error:', err));
+
+    const unsubWaConfig = subscribeToWhatsAppConfig((liveWaConfig) => {
+      if (liveWaConfig) {
+        saveWhatsAppConfig(liveWaConfig);
+      }
+    });
+
+    // Subscribe to staff_roles only when signed in via verified Google Primary Pembina account
+    let unsubStaffRoles = () => {};
+    if (admin.role === 'guru_admin' && admin.authProvider === 'google') {
+      unsubStaffRoles = subscribeToStaffRoles((liveRoles) => {
+        if (Array.isArray(liveRoles)) setStaffRoles(liveRoles);
+      });
+    }
+
+    return () => {
+      unsubWaConfig();
+      unsubStaffRoles();
+    };
+  }, [admin.isAuthenticated, admin.role, admin.authProvider]);
 
   // Handlers
   const handleLoginSuccess = (user: AdminUser) => {
@@ -653,59 +667,59 @@ export default function App() {
 
   // Learning Modules & Task Submissions Handlers
   const handleSaveLearningModule = async (mod: LearningModule) => {
+    await saveLearningModuleToFirestore(mod);
     setLearningModules((prev) => {
       const exists = prev.some((m) => m.id === mod.id);
       return exists ? prev.map((m) => (m.id === mod.id ? mod : m)) : [mod, ...prev];
     });
-    await saveLearningModuleToFirestore(mod);
   };
 
   const handleDeleteLearningModule = async (id: string) => {
-    setLearningModules((prev) => prev.filter((m) => m.id !== id));
     await deleteLearningModuleFromFirestore(id);
+    setLearningModules((prev) => prev.filter((m) => m.id !== id));
   };
 
   const handleSaveTaskSubmission = async (sub: TaskSubmission) => {
+    await saveTaskSubmissionToFirestore(sub);
     setTaskSubmissions((prev) => {
       const exists = prev.some((s) => s.id === sub.id);
       return exists ? prev.map((s) => (s.id === sub.id ? sub : s)) : [sub, ...prev];
     });
-    await saveTaskSubmissionToFirestore(sub);
   };
 
   const handleDeleteTaskSubmission = async (id: string) => {
-    setTaskSubmissions((prev) => prev.filter((s) => s.id !== id));
     await deleteTaskSubmissionFromFirestore(id);
+    setTaskSubmissions((prev) => prev.filter((s) => s.id !== id));
   };
 
   // Announcements Handlers
   const handleSaveAnnouncement = async (ann: LabAnnouncement) => {
+    await saveAnnouncementToFirestore(ann);
     setAnnouncements((prev) => {
       const exists = prev.some((a) => a.id === ann.id);
       return exists ? prev.map((a) => (a.id === ann.id ? ann : a)) : [ann, ...prev];
     });
-    await saveAnnouncementToFirestore(ann);
   };
 
   const handleDeleteAnnouncement = async (id: string) => {
-    setAnnouncements((prev) => prev.filter((a) => a.id !== id));
     await deleteAnnouncementFromFirestore(id);
+    setAnnouncements((prev) => prev.filter((a) => a.id !== id));
   };
 
   // Staff Roles Handlers
   const handleSaveStaffRole = async (entry: StaffRoleEntry) => {
+    await saveStaffRoleToFirestore(entry);
     setStaffRoles((prev) => {
       const exists = prev.some((r) => r.email.toLowerCase() === entry.email.toLowerCase());
       return exists
         ? prev.map((r) => (r.email.toLowerCase() === entry.email.toLowerCase() ? entry : r))
         : [entry, ...prev];
     });
-    await saveStaffRoleToFirestore(entry);
   };
 
   const handleDeleteStaffRole = async (email: string) => {
-    setStaffRoles((prev) => prev.filter((r) => r.email.toLowerCase() !== email.toLowerCase()));
     await deleteStaffRoleFromFirestore(email);
+    setStaffRoles((prev) => prev.filter((r) => r.email.toLowerCase() !== email.toLowerCase()));
   };
 
   useEffect(() => {
