@@ -742,6 +742,16 @@ async function handleRfidTap(req: Request, res: Response) {
         }
       });
 
+      if (hasCheckedInToday && hasCheckedOutToday) {
+        res.status(409).json({
+          success: false,
+          alreadyCompleted: true,
+          isPembina,
+          error: `${student.name} sudah tercatat Tap Masuk dan Tap Pulang hari ini.`,
+        });
+        return;
+      }
+
       const PULANG_SCHEDULE_MINS = 13 * 60 + 40; // 13:40 WIB
       if (hasCheckedInToday && !hasCheckedOutToday) {
         resolvedTapType = 'Pulang';

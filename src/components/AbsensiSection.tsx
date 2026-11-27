@@ -115,6 +115,9 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastQrScanRef = useRef<{ text: string; time: number }>({ text: '', time: 0 });
   const processQrDataRef = useRef<(data: string) => void>(() => {});
+  const processRfidUidRef = useRef<
+    (uid: string, forcedTapType?: 'Masuk' | 'Pulang', methodOverride?: 'RFID' | 'Manual') => void
+  >(() => {});
 
   // Pembina Card Profile (synced from Firestore settings/pembina_card & localStorage)
   const [pembinaProfile, setPembinaProfile] = useState<PembinaCardProfile>(() => {
@@ -492,7 +495,7 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
 
       if (e.key === 'Enter') {
         if (buffer.length >= 4) {
-          processRfidUid(buffer.trim());
+          processRfidUidRef.current(buffer.trim());
           buffer = '';
         }
       } else if (e.key.length === 1) {
@@ -502,7 +505,7 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [students, pembinaProfile, attendanceRecords, tapMode, simulatedTime]);
+  }, []);
 
   // Handle Camera feed & Live QR Code decoding (supports both Students & Pembina cards)
   useEffect(() => {
@@ -575,6 +578,17 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
     };
   }, [activeMode, isCameraActive, showKioskModal]);
 
+  // Helper to check if a student/Pembina already completed both Masuk and Pulang today
+  const hasCompletedTodayAttendance = (studentId: string, checkTime?: Date): boolean => {
+    const now = checkTime || getEffectiveDate();
+    const todayRecords = attendanceRecords.filter(
+      (a) => a.studentId === studentId && new Date(a.timestamp).toDateString() === now.toDateString()
+    );
+    const hasCheckedIn = todayRecords.some((a) => a.tapType === 'Masuk' || !a.tapType);
+    const hasCheckedOut = todayRecords.some((a) => a.tapType === 'Pulang');
+    return hasCheckedIn && hasCheckedOut;
+  };
+
   // Helper to determine whether tap is Masuk or Pulang
   const resolveTapType = (studentId: string, forcedType?: 'Masuk' | 'Pulang', checkTime?: Date): 'Masuk' | 'Pulang' => {
     if (forcedType) return forcedType;
@@ -629,17 +643,34 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
     }
   };
 
-  // Process RFID Tap (supports both Students & Pembina Card, with 5s anti-double-tap cooldown)
-  const processRfidUid = (uid: string, forcedTapType?: 'Masuk' | 'Pulang') => {
+  // Process RFID or Manual Tap (supports both Students & Pembina Card, with 5s anti-double-tap cooldown)
+  const processRfidUid = (
+    uid: string,
+    forcedTapType?: 'Masuk' | 'Pulang',
+    methodOverride: 'RFID' | 'Manual' = 'RFID'
+  ) => {
     const trimmedUid = uid.trim();
     const cleanUid = trimmedUid.toUpperCase();
     const normalizedInput = normalizeCode(trimmedUid);
 
     if (!normalizedInput) return;
 
+    const student = students.find(
+      (s) =>
+        sameCardCode(normalizeCode(s.rfidUid), normalizedInput) ||
+        sameCardCode(normalizeCode(s.nisn), normalizedInput) ||
+        s.id === trimmedUid
+    );
+
+    const isPembinaTap = !student && matchesPembinaCode(trimmedUid);
+
     // 5-second anti-double-tap guard (skipped only if teacher explicitly forces Masuk/Pulang button)
     const nowMs = Date.now();
-    const cooldownKey = normalizedInput;
+    const cooldownKey = student
+      ? student.id
+      : isPembinaTap
+      ? 'pembina_card'
+      : normalizedInput;
     const prevTapMs = lastRfidTapMapRef.current.get(cooldownKey) || 0;
     if (!forcedTapType && nowMs - prevTapMs < 5000) {
       const waitSec = Math.max(1, Math.ceil((5000 - (nowMs - prevTapMs)) / 1000));
@@ -651,33 +682,36 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
     }
     lastRfidTapMapRef.current.set(cooldownKey, nowMs);
 
-    const student = students.find(
-      (s) =>
-        sameCardCode(normalizeCode(s.rfidUid), normalizedInput) ||
-        sameCardCode(normalizeCode(s.nisn), normalizedInput)
-    );
-
-    const isPembinaTap = !student && matchesPembinaCode(trimmedUid);
-
     if (student || isPembinaTap) {
       const targetStudent = isPembinaTap
         ? buildPembinaVirtualStudent(pembinaProfile)
         : (student as Student);
       const now = getEffectiveDate();
+
+      // Prevent duplicate Masuk when already checked in AND checked out today in Auto mode
+      if (!forcedTapType && tapMode === 'auto' && hasCompletedTodayAttendance(targetStudent.id, now)) {
+        setScanMessage({
+          type: 'info',
+          text: `ℹ️ ${targetStudent.name} sudah tercatat Tap Masuk dan Tap Pulang hari ini. Pilih mode Masuk/Pulang secara manual jika ingin mencatat ulang.`,
+        });
+        setManualUid('');
+        return;
+      }
+
       const tapType = resolveTapType(targetStudent.id, forcedTapType, now);
       const { status, notes, isLate } = evaluateAttendance(tapType, now);
 
       const timeFormatted = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 
       const newRecord: AttendanceRecord = {
-        id: `att-${Date.now()}`,
+        id: `att-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         timestamp: now.toISOString(),
         studentId: targetStudent.id,
         studentName: targetStudent.name,
         class: targetStudent.class,
         nisn: targetStudent.nisn,
         division: isPembinaTap ? 'Pembina Lab' : targetStudent.division,
-        method: 'RFID',
+        method: methodOverride,
         status: status,
         tapType: tapType,
         sessionTitle: 'Sesi Praktikum Lab & IT Club',
@@ -706,23 +740,24 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
         });
       }
 
+      const methodLabel = methodOverride === 'Manual' ? 'PRESENSI MANUAL' : 'TAP';
       if (tapType === 'Masuk') {
         soundEffects.playTapMasuk();
         setScanMessage({
           type: isLate ? 'info' : 'success',
           text: isPembinaTap
-            ? `⭐ TAP MASUK PEMBINA BERHASIL (${timeFormatted} WIB): Selamat datang, ${targetStudent.name} (${targetStudent.class})`
+            ? `⭐ ${methodLabel} MASUK PEMBINA BERHASIL (${timeFormatted} WIB): Selamat datang, ${targetStudent.name} (${targetStudent.class})`
             : isLate
-            ? `⚠️ TAP MASUK (TERLAMBAT ${timeFormatted} WIB): "Selamat datang di IT Club, ${targetStudent.name}!" (${targetStudent.class}) · Batas toleransi 11:25`
-            : `🟢 TAP MASUK BERHASIL (${timeFormatted} WIB): "Selamat datang di IT Club, ${targetStudent.name}!" (${targetStudent.class}) · Tepat Waktu (Jadwal 11:15)`,
+            ? `⚠️ ${methodLabel} MASUK (TERLAMBAT ${timeFormatted} WIB): "Selamat datang di IT Club, ${targetStudent.name}!" (${targetStudent.class}) · Batas toleransi 11:25`
+            : `🟢 ${methodLabel} MASUK BERHASIL (${timeFormatted} WIB): "Selamat datang di IT Club, ${targetStudent.name}!" (${targetStudent.class}) · Tepat Waktu (Jadwal 11:15)`,
         });
       } else {
         soundEffects.playTapPulang();
         setScanMessage({
           type: 'success',
           text: isPembinaTap
-            ? `⭐ TAP PULANG PEMBINA BERHASIL (${timeFormatted} WIB): Terima kasih atas bimbingannya, ${targetStudent.name}!`
-            : `🔵 TAP PULANG BERHASIL (${timeFormatted} WIB): "Terima kasih, hati-hati di jalan ya ${targetStudent.name}!" (${targetStudent.class}) · Jadwal Pulang 13:40`,
+            ? `⭐ ${methodLabel} PULANG PEMBINA BERHASIL (${timeFormatted} WIB): Terima kasih atas bimbingannya, ${targetStudent.name}!`
+            : `🔵 ${methodLabel} PULANG BERHASIL (${timeFormatted} WIB): "Terima kasih, hati-hati di jalan ya ${targetStudent.name}!" (${targetStudent.class}) · Jadwal Pulang 13:40`,
         });
       }
 
@@ -735,17 +770,27 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
       });
     }
   };
+  processRfidUidRef.current = processRfidUid;
 
   // Process QR Code Scan (supports both Students & Pembina Card)
   const processQrData = (qrText: string, forcedTapType?: 'Masuk' | 'Pulang') => {
     const trimmedQr = qrText.trim();
     const normQr = normalizeCode(trimmedQr);
+    if (!normQr) return;
+
+    // Parse structured ITCLUB:<NIS>:<NAME>:<CLASS> safely to prevent loose substring false matches
+    const qrParts = trimmedQr.split(':');
+    const qrNisSegment =
+      qrParts.length >= 2 && qrParts[0].toUpperCase() === 'ITCLUB' && qrParts[1].toUpperCase() !== 'PEMBINA'
+        ? normalizeCode(qrParts[1])
+        : '';
+
     const student = students.find(
       (s) =>
         s.qrCodeData === trimmedQr ||
         normalizeCode(s.qrCodeData) === normQr ||
-        normalizeCode(s.nisn) === normQr ||
-        (s.nisn && trimmedQr.includes(s.nisn))
+        sameCardCode(normalizeCode(s.nisn), normQr) ||
+        (qrNisSegment !== '' && sameCardCode(normalizeCode(s.nisn), qrNisSegment))
     );
 
     const isPembinaQr = !student && matchesPembinaCode(trimmedQr);
@@ -754,14 +799,38 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
       const targetStudent = isPembinaQr
         ? buildPembinaVirtualStudent(pembinaProfile)
         : (student as Student);
+
+      // Shared 5-second anti-double-tap guard (prevents rapid repeat scans or RFID+QR double hits)
+      const nowMs = Date.now();
+      const prevTapMs = lastRfidTapMapRef.current.get(targetStudent.id) || 0;
+      if (!forcedTapType && nowMs - prevTapMs < 5000) {
+        const waitSec = Math.max(1, Math.ceil((5000 - (nowMs - prevTapMs)) / 1000));
+        setScanMessage({
+          type: 'info',
+          text: `QR ${targetStudent.name} baru saja dipindai (anti-double tap aktif). Tunggu ${waitSec} detik sebelum scan ulang.`,
+        });
+        return;
+      }
+      lastRfidTapMapRef.current.set(targetStudent.id, nowMs);
+
       const now = getEffectiveDate();
+
+      // Prevent duplicate Masuk when already checked in AND checked out today in Auto mode
+      if (!forcedTapType && tapMode === 'auto' && hasCompletedTodayAttendance(targetStudent.id, now)) {
+        setScanMessage({
+          type: 'info',
+          text: `ℹ️ ${targetStudent.name} sudah tercatat Tap Masuk dan Tap Pulang hari ini. Pilih mode Masuk/Pulang secara manual jika ingin mencatat ulang.`,
+        });
+        return;
+      }
+
       const tapType = resolveTapType(targetStudent.id, forcedTapType, now);
       const { status, notes, isLate } = evaluateAttendance(tapType, now);
 
       const timeFormatted = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 
       const newRecord: AttendanceRecord = {
-        id: `att-${Date.now()}`,
+        id: `att-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         timestamp: now.toISOString(),
         studentId: targetStudent.id,
         studentName: targetStudent.name,
@@ -1543,7 +1612,7 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
             {activeMode === 'qrcode' && (
               <div className="space-y-4">
                 <div className="relative rounded-2xl bg-black border border-cyan-500/40 overflow-hidden aspect-video flex items-center justify-center">
-                  {isCameraActive ? (
+                  {isCameraActive && !showKioskModal ? (
                     <video
                       ref={videoRef}
                       autoPlay
@@ -1551,6 +1620,11 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
                       muted
                       className="w-full h-full object-cover"
                     />
+                  ) : isCameraActive && showKioskModal ? (
+                    <div className="text-center p-6">
+                      <Camera className="w-12 h-12 text-cyan-400 mx-auto mb-2" />
+                      <p className="text-xs text-cyan-300">Kamera QR sedang aktif di Mode Kiosk</p>
+                    </div>
                   ) : (
                     <div className="text-center p-6">
                       <Camera className="w-12 h-12 text-slate-600 mx-auto mb-2" />
@@ -1679,13 +1753,13 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
-                        onClick={() => processRfidUid(pembinaProfile.rfidUid || pembinaProfile.nip, 'Masuk')}
+                        onClick={() => processRfidUid(pembinaProfile.rfidUid || pembinaProfile.nip, 'Masuk', 'Manual')}
                         className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-semibold"
                       >
                         Masuk
                       </button>
                       <button
-                        onClick={() => processRfidUid(pembinaProfile.rfidUid || pembinaProfile.nip, 'Pulang')}
+                        onClick={() => processRfidUid(pembinaProfile.rfidUid || pembinaProfile.nip, 'Pulang', 'Manual')}
                         className="px-2.5 py-1 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/40 text-[10px] font-semibold"
                       >
                         Pulang
@@ -1706,13 +1780,13 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
-                          onClick={() => processRfidUid(s.rfidUid, 'Masuk')}
+                          onClick={() => processRfidUid(s.rfidUid || s.nisn || s.id, 'Masuk', 'Manual')}
                           className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-semibold"
                         >
                           Masuk
                         </button>
                         <button
-                          onClick={() => processRfidUid(s.rfidUid, 'Pulang')}
+                          onClick={() => processRfidUid(s.rfidUid || s.nisn || s.id, 'Pulang', 'Manual')}
                           className="px-2.5 py-1 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/40 text-[10px] font-semibold"
                         >
                           Pulang
@@ -1737,6 +1811,8 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
               >
                 {scanMessage.type === 'success' ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                ) : scanMessage.type === 'info' ? (
+                  <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                 ) : (
                   <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                 )}

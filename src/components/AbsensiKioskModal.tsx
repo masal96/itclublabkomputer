@@ -222,6 +222,8 @@ export const AbsensiKioskModal: React.FC<AbsensiKioskModalProps> = ({
             >
               {scanMessage.type === 'error' ? (
                 <AlertTriangle className="w-5 h-5 shrink-0 text-rose-400" />
+              ) : scanMessage.type === 'info' ? (
+                <Clock className="w-5 h-5 shrink-0 text-amber-400" />
               ) : (
                 <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-400" />
               )}
