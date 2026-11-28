@@ -138,38 +138,119 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
     }
   };
 
+  const sha256Hex = async (input: string): Promise<string> => {
+    const encoded = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  };
+
+  const verifyStaticFallbackLogin = async (rawIdentifier: string, rawPassword: string): Promise<AdminUser | null> => {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return null;
+    const cleanId = rawIdentifier.trim().toLowerCase();
+    const cleanNip = rawIdentifier.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const profileNip = (pembinaProfile?.nip || '321072605960009').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const profileEmail = (pembinaProfile?.email || PRIMARY_PEMBINA_EMAIL).trim().toLowerCase();
+
+    const passHash = await sha256Hex(rawPassword.trim());
+    const PEMBINA_PASS_HASH = '348b8aef0bf44fff0d4c8807675886629296faece23a019c06c756f8b2bc8860';
+    const PENGURUS_PASS_HASH = '4ab3fe85e5a4e9e74f2ae1e80efed48d9a7ad13bbd5321ac8238cffcdd8cb033';
+
+    const isPembinaId =
+      cleanId === 'gurulabit2026' ||
+      cleanId === 'guru' ||
+      cleanId === PRIMARY_PEMBINA_EMAIL ||
+      cleanId === profileEmail ||
+      (profileNip !== '' && cleanNip === profileNip) ||
+      cleanId === '198503152010011002';
+
+    if (isPembinaId && passHash === PEMBINA_PASS_HASH) {
+      return {
+        isAuthenticated: true,
+        name: pembinaProfile?.name || 'Dwi Ambal Aziz, S.Kom., Gr.',
+        nip: pembinaProfile?.nip || '321072605960009',
+        role: 'guru_admin',
+        email: profileEmail,
+        avatar:
+          pembinaProfile?.avatarUrl ||
+          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80',
+        authProvider: 'server_passcode',
+      };
+    }
+
+    const isPengurusId = cleanId === 'pengurus' || cleanId === 'ketuaitclub' || cleanId === 'pengurusit2026';
+    if (isPengurusId && passHash === PENGURUS_PASS_HASH) {
+      return {
+        isAuthenticated: true,
+        name: 'Pengurus IT Club',
+        nip: '',
+        role: 'pengurus',
+        email: 'pengurus@itclub.sch.id',
+        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
+        authProvider: 'server_passcode',
+      };
+    }
+
+    return null;
+  };
+
   const handleServerPasscodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
 
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          identifier: identifier.trim(),
-          password,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success || !json.user) {
-        setError(json.error || 'ID / Email atau kata sandi tidak valid.');
-        return;
+      let serverRespondedJson = false;
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: identifier.trim(),
+            password,
+          }),
+        });
+
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          serverRespondedJson = true;
+          const json = await res.json();
+          if (!res.ok || !json.success || !json.user) {
+            setError(json.error || 'ID / Email atau kata sandi tidak valid.');
+            return;
+          }
+
+          const user: AdminUser = json.user;
+          if (user.role === 'guru_admin' && pembinaProfile) {
+            user.name = pembinaProfile.name || user.name;
+            user.nip = pembinaProfile.nip || user.nip;
+            user.avatar = pembinaProfile.avatarUrl || user.avatar;
+            user.email = pembinaProfile.email || user.email;
+          }
+
+          onLoginSuccess(user);
+          onClose();
+          return;
+        }
+      } catch {
+        // Backend /api/auth/login is unreachable (e.g. static deployment or offline mode); fall back below
       }
 
-      const user: AdminUser = json.user;
-      if (user.role === 'guru_admin' && pembinaProfile) {
-        user.name = pembinaProfile.name || user.name;
-        user.nip = pembinaProfile.nip || user.nip;
-        user.avatar = pembinaProfile.avatarUrl || user.avatar;
-        user.email = pembinaProfile.email || user.email;
+      if (!serverRespondedJson) {
+        try {
+          const fallbackUser = await verifyStaticFallbackLogin(identifier, password);
+          if (fallbackUser) {
+            onLoginSuccess(fallbackUser);
+            onClose();
+            return;
+          }
+          setError('ID / Email atau kata sandi tidak valid. Silakan periksa kembali atau gunakan Login Google.');
+        } catch {
+          setError('Gagal memverifikasi login. Silakan coba lagi atau gunakan Login Google.');
+        }
       }
-
-      onLoginSuccess(user);
-      onClose();
-    } catch {
-      setError('Gagal terhubung ke server autentikasi. Pastikan server berjalan.');
     } finally {
       setIsLoading(false);
     }
