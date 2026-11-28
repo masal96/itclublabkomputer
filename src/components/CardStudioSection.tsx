@@ -42,6 +42,7 @@ import {
   getPembinaCardFromFirestore,
   savePembinaCardToFirestore,
 } from '../services/firebase';
+import { compressImageFile } from '../utils/imageCompression';
 
 interface CardStudioSectionProps {
   admin: AdminUser;
@@ -87,7 +88,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
       nip: fallbackNip,
       roleTitle: 'Pembina Lab & IT Club',
       unit: 'Lab Komputer Terpadu',
-      rfidUid: '0149059097',
+      rfidUid: '2694914354',
       qrCodeData: `ITCLUB:PEMBINA:${fallbackNip}:${fallbackName}`,
       avatarUrl:
         admin.avatar ||
@@ -210,18 +211,12 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
     setTimeout(() => setErrorToast(null), 4000);
   };
 
-  const handleImageFile = (file: File, target: 'selected' | 'new' | 'edit' | 'pembina') => {
-    if (!file.type.startsWith('image/')) {
-      showErrorMessage('Pilih file format gambar (JPG, PNG, WebP).');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      showErrorMessage('Ukuran gambar maksimal 5MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
+  const handleImageFile = async (
+    file: File,
+    target: 'selected' | 'new' | 'edit' | 'pembina'
+  ) => {
+    try {
+      const dataUrl = await compressImageFile(file);
       if (target === 'selected' && selectedStudent) {
         const updated = { ...selectedStudent, avatarUrl: dataUrl };
         setSelectedStudent(updated);
@@ -239,15 +234,24 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
         try {
           localStorage.setItem('itclub_pembina_card', JSON.stringify(updatedPembina));
         } catch {
-          // ignore
+          // ignore localStorage quota error
         }
-        savePembinaCardToFirestore(updatedPembina).catch(() => {});
-        showSuccessToast('Foto profil Kartu Khusus Pembina berhasil diperbarui.');
+        try {
+          await savePembinaCardToFirestore(updatedPembina);
+          showSuccessToast('Foto profil Kartu Khusus Pembina berhasil diperbarui.');
+        } catch {
+          showErrorMessage(
+            'Foto tampil di perangkat ini, namun gagal disinkronkan ke cloud. Coba simpan ulang.'
+          );
+        }
       } else {
         setNewAvatarUrl(dataUrl);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      showErrorMessage(
+        err instanceof Error ? err.message : 'Gagal memproses file foto.'
+      );
+    }
   };
 
   const handleSavePembinaProfile = async (e: React.FormEvent) => {

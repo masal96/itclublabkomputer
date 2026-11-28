@@ -129,7 +129,7 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
       nip: fallbackNip,
       roleTitle: 'Pembina Lab & IT Club',
       unit: 'Lab Komputer Terpadu',
-      rfidUid: '0149059097',
+      rfidUid: '2694914354',
       qrCodeData: `ITCLUB:PEMBINA:${fallbackNip}:${fallbackName}`,
       avatarUrl:
         admin.avatar ||

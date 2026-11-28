@@ -14,6 +14,7 @@ import {
   Upload
 } from 'lucide-react';
 import { Student, DivisionType } from '../types';
+import { compressImageFile } from '../utils/imageCompression';
 
 interface JoinClubModalProps {
   isOpen: boolean;
@@ -40,23 +41,20 @@ export const JoinClubModal: React.FC<JoinClubModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadError(null);
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Pilih file gambar valid (JPG, PNG, atau WebP).');
-      return;
+    try {
+      const compressedDataUrl = await compressImageFile(file);
+      setAvatarUrl(compressedDataUrl);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memproses foto. Coba gunakan foto JPG/PNG lain.'
+      );
     }
-    if (file.size > 2 * 1024 * 1024) {
-      setUploadError('Ukuran foto maksimal 2MB agar cepat tersimpan.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setAvatarUrl(event.target?.result as string);
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = (e: React.FormEvent) => {

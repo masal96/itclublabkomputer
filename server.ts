@@ -188,7 +188,7 @@ const DEFAULT_PEMBINA_CARD: PembinaCardDoc = {
   nip: '321072605960009',
   roleTitle: 'Pembina Lab & IT Club',
   unit: 'Lab Komputer Terpadu',
-  rfidUid: '0149059097',
+  rfidUid: '2694914354',
   qrCodeData: 'ITCLUB:PEMBINA:321072605960009:Dwi Ambal Aziz, S.Kom., Gr.',
   avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80',
   email: 'dwiambalaziz@gmail.com',

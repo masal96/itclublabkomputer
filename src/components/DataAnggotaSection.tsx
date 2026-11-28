@@ -27,6 +27,7 @@ import {
   Award
 } from 'lucide-react';
 import { Student, DivisionType, AdminUser } from '../types';
+import { compressImageFile } from '../utils/imageCompression';
 
 interface DataAnggotaSectionProps {
   admin: AdminUser;
@@ -144,22 +145,17 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
     setShowEditModal(true);
   };
 
-  // Handle Edit Image File
-  const handleEditImageUpload = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      showToast('error', 'Pilih file format gambar (JPG, PNG, WebP).');
-      return;
+  // Handle Edit Image File (auto-compressed for Firestore 1MB safety)
+  const handleEditImageUpload = async (file: File) => {
+    try {
+      const compressedDataUrl = await compressImageFile(file);
+      setEditAvatarUrl(compressedDataUrl);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Gagal memproses foto profil.'
+      );
     }
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('error', 'Ukuran gambar maksimal 5MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      setEditAvatarUrl(dataUrl);
-    };
-    reader.readAsDataURL(file);
   };
 
   // Save Edit
@@ -214,22 +210,17 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
     setShowAddModal(true);
   };
 
-  // Handle Add Image File
-  const handleAddImageUpload = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      showToast('error', 'Pilih file format gambar (JPG, PNG, WebP).');
-      return;
+  // Handle Add Image File (auto-compressed for Firestore 1MB safety)
+  const handleAddImageUpload = async (file: File) => {
+    try {
+      const compressedDataUrl = await compressImageFile(file);
+      setAddAvatarUrl(compressedDataUrl);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Gagal memproses foto profil.'
+      );
     }
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('error', 'Ukuran gambar maksimal 5MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      setAddAvatarUrl(dataUrl);
-    };
-    reader.readAsDataURL(file);
   };
 
   // Save Add
