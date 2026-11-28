@@ -100,6 +100,9 @@ import {
   subscribeToStaffRoles,
   saveStaffRoleToFirestore,
   deleteStaffRoleFromFirestore,
+  getStaffRoleByEmail,
+  consumeGoogleRedirectResult,
+  subscribeToFirebaseAuth,
   signOutFirebase,
 } from './services/firebase';
 import { getWhatsAppConfig, saveWhatsAppConfig } from './utils/whatsapp';
@@ -471,6 +474,56 @@ export default function App() {
       unsubStaffRoles();
     };
   }, [admin.isAuthenticated, admin.role, admin.authProvider]);
+
+  // Sync Firebase Google Auth session (supports reload persistence & redirect fallback)
+  useEffect(() => {
+    let active = true;
+
+    const applyFirebaseUser = async (fbUser: { email?: string | null; displayName?: string | null; photoURL?: string | null } | null) => {
+      if (!active || !fbUser?.email) return;
+      const email = fbUser.email.trim().toLowerCase();
+      const roleEntry = await getStaffRoleByEmail(email, pembinaProfile.email);
+      if (!active) return;
+      if (!roleEntry) {
+        await signOutFirebase();
+        return;
+      }
+      const isPembina = roleEntry.role === 'guru_admin';
+      setAdmin({
+        isAuthenticated: true,
+        name: isPembina
+          ? pembinaProfile.name || fbUser.displayName || roleEntry.name
+          : roleEntry.name || fbUser.displayName || 'Pengurus IT Club',
+        nip: isPembina ? pembinaProfile.nip || '' : '',
+        role: roleEntry.role,
+        email,
+        avatar:
+          (isPembina ? pembinaProfile.avatarUrl : '') ||
+          fbUser.photoURL ||
+          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80',
+        authProvider: 'google',
+      });
+    };
+
+    consumeGoogleRedirectResult()
+      .then((redirectUser) => {
+        if (redirectUser) {
+          applyFirebaseUser(redirectUser).catch(console.warn);
+        }
+      })
+      .catch(console.warn);
+
+    const unsubAuth = subscribeToFirebaseAuth((fbUser) => {
+      if (fbUser) {
+        applyFirebaseUser(fbUser).catch(console.warn);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubAuth();
+    };
+  }, [pembinaProfile.email, pembinaProfile.name, pembinaProfile.nip, pembinaProfile.avatarUrl]);
 
   // Handlers
   const handleLoginSuccess = (user: AdminUser) => {

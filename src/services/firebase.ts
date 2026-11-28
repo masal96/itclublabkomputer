@@ -15,7 +15,20 @@ import {
   writeBatch,
   Firestore
 } from 'firebase/firestore';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  onAuthStateChanged,
+  signOut,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  browserPopupRedirectResolver,
+  type User as FirebaseUser,
+} from 'firebase/auth';
 import config from '../../firebase-applet-config.json';
 import {
   Student,
@@ -63,6 +76,8 @@ export const db: Firestore = FIREBASE_CONFIG.firestoreDatabaseId && FIREBASE_CON
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const PRIMARY_PEMBINA_EMAIL = 'dwiambalaziz@gmail.com';
@@ -119,9 +134,49 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function signInWithGoogleFirebase() {
-  const result = await signInWithPopup(auth, googleProvider);
+export async function ensureAuthPersistence(): Promise<void> {
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+  } catch {
+    try {
+      await setPersistence(auth, browserSessionPersistence);
+    } catch {
+      // Fall back to default in-memory persistence if browser blocks storage
+    }
+  }
+}
+
+export function isRunningInIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export async function signInWithGoogleFirebase(): Promise<FirebaseUser> {
+  await ensureAuthPersistence();
+  const result = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
   return result.user;
+}
+
+export async function signInWithGoogleRedirectFirebase(): Promise<void> {
+  await ensureAuthPersistence();
+  await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
+}
+
+export async function consumeGoogleRedirectResult(): Promise<FirebaseUser | null> {
+  try {
+    const result = await getRedirectResult(auth, browserPopupRedirectResolver);
+    return result?.user || null;
+  } catch (err) {
+    console.warn('[Auth] Redirect result check note:', err);
+    return null;
+  }
+}
+
+export function subscribeToFirebaseAuth(callback: (user: FirebaseUser | null) => void): () => void {
+  return onAuthStateChanged(auth, callback);
 }
 
 export async function signOutFirebase() {
@@ -1075,10 +1130,14 @@ export function emailToDocKey(email: string): string {
   return email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
 }
 
-export async function getStaffRoleByEmail(email: string): Promise<StaffRoleEntry | null> {
+export async function getStaffRoleByEmail(
+  email: string,
+  extraPembinaEmail?: string
+): Promise<StaffRoleEntry | null> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail) return null;
-  if (cleanEmail === PRIMARY_PEMBINA_EMAIL) {
+  const altPembinaEmail = (extraPembinaEmail || '').trim().toLowerCase();
+  if (cleanEmail === PRIMARY_PEMBINA_EMAIL || (altPembinaEmail && cleanEmail === altPembinaEmail)) {
     return {
       email: cleanEmail,
       name: 'Dwi Ambal Aziz, S.Kom., Gr.',

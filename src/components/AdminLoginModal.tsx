@@ -15,8 +15,11 @@ import {
 import { AdminRole, AdminUser, PembinaCardProfile, StaffRoleEntry } from '../types';
 import {
   getStaffRoleByEmail,
+  isRunningInIframe,
   PRIMARY_PEMBINA_EMAIL,
   signInWithGoogleFirebase,
+  signInWithGoogleRedirectFirebase,
+  signOutFirebase,
 } from '../services/firebase';
 
 interface AdminLoginModalProps {
@@ -62,14 +65,16 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
       const fbUser = await signInWithGoogleFirebase();
       const email = (fbUser.email || '').trim().toLowerCase();
       if (!email) {
+        await signOutFirebase();
         setError('Akun Google tidak memiliki alamat email yang valid.');
         return;
       }
 
-      const roleEntry = await getStaffRoleByEmail(email);
+      const roleEntry = await getStaffRoleByEmail(email, pembinaProfile?.email);
       if (!roleEntry) {
+        await signOutFirebase();
         setError(
-          `Email "${email}" belum terdaftar sebagai Pembina atau Pengurus IT Club. Hubungi Pembina Utama untuk mendaftarkan akses Anda.`
+          `Email "${email}" belum terdaftar sebagai Pembina atau Pengurus IT Club. Hubungi Pembina Utama (${PRIMARY_PEMBINA_EMAIL}) untuk mendaftarkan akses Anda.`
         );
         return;
       }
@@ -92,12 +97,41 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
       onLoginSuccess(adminData);
       onClose();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('popup-closed-by-user')) {
+    } catch (err: unknown) {
+      const firebaseErr = err as { code?: string; message?: string };
+      const code = String(firebaseErr?.code || '');
+      const msg = String(firebaseErr?.message || err || '');
+      console.error('[GoogleAuth] Sign-in error:', code || msg, err);
+
+      if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
         setError('Jendela login Google ditutup sebelum selesai.');
+      } else if (code === 'auth/cancelled-popup-request' || msg.includes('cancelled-popup-request')) {
+        setError('Permintaan login sebelumnya dibatalkan. Silakan klik tombol Masuk dengan Google satu kali lagi.');
+      } else if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+        if (!isRunningInIframe()) {
+          try {
+            await signInWithGoogleRedirectFirebase();
+            return;
+          } catch {
+            // Fall through to helpful instructions
+          }
+        }
+        setError(
+          'Browser memblokir jendela pop-up Login Google. Izinkan pop-up untuk situs ini di bilah alamat browser, atau masuk menggunakan form kredensial server di bawah.'
+        );
+      } else if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+        const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+        setError(
+          `Domain "${currentHost}" belum terdaftar di Authorized Domains Firebase Authentication. Tambahkan "${currentHost}" di Firebase Console → Authentication → Settings → Authorized domains, atau gunakan form kredensial server di bawah.`
+        );
+      } else if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+        setError('Gagal terhubung ke server Google. Periksa koneksi internet Anda lalu coba lagi.');
+      } else if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
+        setError('Metode login Google belum aktif pada proyek Firebase. Aktifkan Google Sign-In di Firebase Console.');
       } else {
-        setError('Login Google tidak dapat dibuka di browser ini. Anda tetap bisa masuk menggunakan form kredensial server di bawah.');
+        setError(
+          `Login Google gagal diproses (${code || 'error tidak dikenal'}). Pastikan pop-up diizinkan, atau gunakan form kredensial server di bawah.`
+        );
       }
     } finally {
       setIsGoogleLoading(false);
