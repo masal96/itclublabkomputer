@@ -279,14 +279,14 @@ function evaluateAttendanceWIB(tapType: 'Masuk' | 'Pulang', totalMinutes: number
   const PULANG_SCHEDULE_MINS = 13 * 60 + 40; // 13:40 WIB
 
   if (tapType === 'Masuk') {
-    const isLate = totalMinutes > LATE_THRESHOLD_MINS;
+    const isLate = totalMinutes >= LATE_THRESHOLD_MINS;
     const isEarly = totalMinutes < MASUK_SCHEDULE_MINS;
     const status: 'Hadir' | 'Terlambat' = isLate ? 'Terlambat' : 'Hadir';
 
     let notes = 'Tap Masuk Tepat Waktu (Jadwal 11:15)';
     if (isLate) {
-      const lateBy = totalMinutes - LATE_THRESHOLD_MINS;
-      notes = `Tap Masuk Terlambat ${lateBy} menit (Lewat batas 11:25)`;
+      const lateBy = totalMinutes - MASUK_SCHEDULE_MINS;
+      notes = `Tap Masuk Terlambat ${lateBy} menit (Batas 11:25)`;
     } else if (isEarly) {
       const earlyBy = MASUK_SCHEDULE_MINS - totalMinutes;
       notes = `Tap Masuk Lebih Awal ${earlyBy} menit (Sebelum 11:15)`;

@@ -91,7 +91,7 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
   const [isAudioMuted, setIsAudioMuted] = useState(soundEffects.getIsMuted());
   const [testAudioPlaying, setTestAudioPlaying] = useState<'masuk' | 'pulang' | null>(null);
 
-  // Time simulation: null = Real-time device clock, or 'HH:mm' string (e.g. '11:15', '11:26', '13:40')
+  // Time simulation: null = Real-time device clock, or 'HH:mm' string (e.g. '11:15', '11:25', '13:40')
   const [simulatedTime, setSimulatedTime] = useState<string | null>(null);
 
   const [manualUid, setManualUid] = useState('');
@@ -439,7 +439,7 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
 
   // Evaluate attendance status & notes according to schedule:
   // - Masuk: 11:15 WIB
-  // - Batas Terlambat: 11:25 WIB (lewat 11:25 dihitung Terlambat)
+  // - Batas Terlambat: 11:25 WIB (mulai 11:25 dihitung Terlambat)
   // - Pulang: 13:40 WIB
   const evaluateAttendance = (tapType: 'Masuk' | 'Pulang', date: Date) => {
     const hours = date.getHours();
@@ -451,14 +451,14 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
     const PULANG_SCHEDULE_MINS = 13 * 60 + 40; // 13:40
 
     if (tapType === 'Masuk') {
-      const isLate = totalMinutes > LATE_THRESHOLD_MINS;
+      const isLate = totalMinutes >= LATE_THRESHOLD_MINS;
       const isEarly = totalMinutes < MASUK_SCHEDULE_MINS;
       const status: 'Hadir' | 'Terlambat' = isLate ? 'Terlambat' : 'Hadir';
 
       let notes = 'Tap Masuk Tepat Waktu (Jadwal 11:15)';
       if (isLate) {
-        const lateBy = totalMinutes - LATE_THRESHOLD_MINS;
-        notes = `Tap Masuk Terlambat ${lateBy} menit (Lewat batas 11:25)`;
+        const lateBy = totalMinutes - MASUK_SCHEDULE_MINS;
+        notes = `Tap Masuk Terlambat ${lateBy} menit (Batas 11:25)`;
       } else if (isEarly) {
         const earlyBy = MASUK_SCHEDULE_MINS - totalMinutes;
         notes = `Tap Masuk Lebih Awal ${earlyBy} menit (Sebelum 11:15)`;
@@ -1182,7 +1182,7 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
 
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-300 text-xs font-medium">
               <Clock className="w-3.5 h-3.5 text-amber-400" />
-              <span>Batas Terlambat: <strong className="font-mono text-white font-bold">&gt; 11:25</strong> WIB</span>
+              <span>Batas Terlambat: <strong className="font-mono text-white font-bold">11:25</strong> WIB</span>
             </div>
 
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-950/60 border border-blue-500/40 text-blue-300 text-xs font-medium">
@@ -1231,15 +1231,15 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setPresetTime(11, 26)}
+              onClick={() => setPresetTime(11, 25)}
               className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold transition-all ${
-                simulatedTime === '11:26'
+                simulatedTime === '11:25'
                   ? 'bg-amber-500 text-slate-950 shadow ring-1 ring-amber-400'
                   : 'text-amber-300 hover:bg-slate-900 bg-amber-950/40 border border-amber-500/30'
               }`}
-              title="Uji Jam 11:26 (Tap Masuk Terlambat > 11:25)"
+              title="Uji Jam 11:25 (Tap Masuk Terlambat mulai 11:25)"
             >
-              11:26
+              11:25
             </button>
             <button
               type="button"
