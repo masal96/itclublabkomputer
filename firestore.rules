@@ -269,8 +269,29 @@ service cloud.firestore {
         && isOptionalString(d, 'createdAt', 64);
     }
 
+    function isValidActivityPost(d) {
+      return d.keys().hasAll(['id', 'title', 'category', 'content', 'pinned', 'authorName', 'createdAt'])
+        && d.keys().hasOnly([
+          'id', 'title', 'category', 'content', 'imageUrl', 'attachmentUrl',
+          'attachmentLabel', 'tags', 'pinned', 'likesCount', 'authorName', 'createdAt', 'updatedAt'
+        ])
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 128
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 180
+        && d.category in ['Dokumentasi Kegiatan', 'Informasi IT Club', 'Prestasi & Lomba', 'Pengumuman', 'Tips & Tutorial']
+        && d.content is string && d.content.size() >= 1 && d.content.size() <= 4000
+        && d.pinned is bool
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 120
+        && d.createdAt is string && d.createdAt.size() >= 1 && d.createdAt.size() <= 64
+        && isOptionalString(d, 'imageUrl', 900000)
+        && isOptionalString(d, 'attachmentUrl', 500)
+        && isOptionalString(d, 'attachmentLabel', 80)
+        && (!('tags' in d) || isBoundedStringList(d.tags, 10))
+        && isOptionalNumber(d, 'likesCount', 0, 100000)
+        && isOptionalString(d, 'updatedAt', 64);
+    }
+
     function isAllowedSettingId(settingId) {
-      return settingId in ['whatsapp', 'pembina_card', 'coach_contact', 'attendance_meta', 'announcements_meta'];
+      return settingId in ['whatsapp', 'pembina_card', 'coach_contact', 'attendance_meta', 'announcements_meta', 'activity_posts_meta'];
     }
 
     function isValidSetting(settingId, d) {
@@ -307,7 +328,7 @@ service cloud.firestore {
         isOptionalString(d, 'id', 40) &&
         isOptionalString(d, 'updatedAt', 64)
       ) || (
-        (settingId == 'attendance_meta' || settingId == 'announcements_meta') &&
+        (settingId == 'attendance_meta' || settingId == 'announcements_meta' || settingId == 'activity_posts_meta') &&
         d.keys().hasOnly(['seeded', 'seededAt', 'lastResetAt', 'deletedCount']) &&
         isOptionalBool(d, 'seeded') &&
         isOptionalString(d, 'seededAt', 64) &&
@@ -414,6 +435,14 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(emailKey);
       allow create, update: if isPrimaryPembina() && isValidId(emailKey) && isValidStaffRole(incoming());
       allow delete: if isPrimaryPembina() && isValidId(emailKey);
+    }
+
+    // 13. IT Club Activity Posts & News Feed
+    match /activity_posts/{postId} {
+      allow list: if true;
+      allow get: if isValidId(postId);
+      allow create, update: if isValidId(postId) && isValidActivityPost(incoming());
+      allow delete: if isValidId(postId);
     }
 
     // Connection test document

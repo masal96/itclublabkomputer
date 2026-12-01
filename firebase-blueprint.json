@@ -248,6 +248,30 @@
         "createdAt": { "type": "string" }
       },
       "required": ["email", "name", "role", "addedBy", "createdAt"]
+    },
+    "ActivityPost": {
+      "title": "ActivityPost",
+      "description": "IT Club activity documentation posts, announcements, achievements, and news articles with optional photo uploads",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string", "maxLength": 180 },
+        "category": {
+          "type": "string",
+          "enum": ["Dokumentasi Kegiatan", "Informasi IT Club", "Prestasi & Lomba", "Pengumuman", "Tips & Tutorial"]
+        },
+        "content": { "type": "string", "maxLength": 4000 },
+        "imageUrl": { "type": "string", "maxLength": 900000 },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "attachmentLabel": { "type": "string", "maxLength": 80 },
+        "tags": { "type": "array" },
+        "pinned": { "type": "boolean" },
+        "likesCount": { "type": "number" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "title", "category", "content", "pinned", "authorName", "createdAt"]
     }
   },
   "firestore": {
@@ -298,6 +322,10 @@
     "/staff_roles/{emailKey}": {
       "schema": "StaffRoleEntry",
       "description": "Collection of authorized Pembina and Pengurus roles"
+    },
+    "/activity_posts/{postId}": {
+      "schema": "ActivityPost",
+      "description": "Collection of IT Club activity posts, documentation photos, and club information updates"
     }
   }
 }

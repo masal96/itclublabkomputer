@@ -43,6 +43,7 @@ import {
   TaskSubmission,
   LabAnnouncement,
   StaffRoleEntry,
+  ActivityPost,
 } from '../types';
 import { WhatsAppGatewayConfig } from '../utils/whatsapp';
 import { 
@@ -1216,6 +1217,120 @@ export function subscribeToCoachContact(
         }
       },
       (err) => console.warn('[Firestore] Coach contact subscription error:', err)
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+// ==========================================
+// 14. ACTIVITY POSTS (POSTINGAN KEGIATAN & INFO IT CLUB)
+// ==========================================
+export const INITIAL_ACTIVITY_POSTS: ActivityPost[] = [
+  {
+    id: 'post-open-lab-2026',
+    title: 'Dokumentasi Latihan Rutin Coding & Robotika Lab Komputer',
+    category: 'Dokumentasi Kegiatan',
+    content:
+      'Kegiatan latihan rutin IT Club pekan ini berjalan sangat antusias. Anggota divisi Pemrograman dan Robotika berkolaborasi merakit prototipe lengan robot mini sekaligus mempraktikkan kontrol logika melalui komputer lab.\n\nBagi seluruh anggota yang ingin mengunggah karya atau mempersiapkan proyek untuk pameran akhir semester, pastikan hadir tepat waktu pada sesi berikutnya (Tap Masuk 11:15 WIB) dengan membawa kartu anggota RFID.',
+    imageUrl: 'seed:workshop',
+    tags: ['Dokumentasi', 'Latihan Rutin', 'Robotika'],
+    pinned: true,
+    likesCount: 12,
+    authorName: 'Dwi Ambal Aziz, S.Kom., Gr.',
+    createdAt: '2026-02-18T09:00:00.000Z',
+  },
+  {
+    id: 'post-rfid-esp32-info',
+    title: 'Informasi Sistem Presensi Kartu RFID & Portal Informasi IT Club',
+    category: 'Informasi IT Club',
+    content:
+      'Laboratorium Komputer & IT Club kini resmi mengaktifkan portal informasi terpadu beserta perangkat presensi RFID berbasis mikrokontroler ESP32.\n\nMelalui halaman Kegiatan ini, pembina dan pengurus akan rutin membagikan dokumentasi foto kegiatan, jadwal lomba terbaru, pengumuman internal, serta tips belajar pemrograman agar seluruh anggota dan wali murid selalu mendapatkan informasi terkini.',
+    imageUrl: 'seed:robotics',
+    tags: ['Informasi', 'RFID', 'ESP32', 'Lab Komputer'],
+    pinned: false,
+    likesCount: 9,
+    authorName: 'Dwi Ambal Aziz, S.Kom., Gr.',
+    createdAt: '2026-02-10T08:30:00.000Z',
+  },
+];
+
+function sortActivityPosts(list: ActivityPost[]): ActivityPost[] {
+  return [...list].sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+      return a.pinned ? -1 : 1;
+    }
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+}
+
+export async function getOrSeedActivityPosts(): Promise<ActivityPost[]> {
+  try {
+    const snap = await getDocs(collection(db, 'activity_posts'));
+    if (!snap.empty) {
+      return sortActivityPosts(snap.docs.map((d) => d.data() as ActivityPost));
+    }
+    const metaRef = doc(db, 'settings', 'activity_posts_meta');
+    const metaSnap = await getDoc(metaRef);
+    if (metaSnap.exists()) return [];
+
+    for (const post of INITIAL_ACTIVITY_POSTS) {
+      await setDoc(doc(db, 'activity_posts', post.id), sanitizeForFirestore(post));
+    }
+    await setDoc(metaRef, { seeded: true, seededAt: new Date().toISOString() }, { merge: true });
+    return INITIAL_ACTIVITY_POSTS;
+  } catch (err) {
+    console.warn('[Firestore] Error fetching activity posts:', err);
+    return INITIAL_ACTIVITY_POSTS;
+  }
+}
+
+export async function saveActivityPostToFirestore(post: ActivityPost): Promise<void> {
+  try {
+    const payload = sanitizeForFirestore({
+      ...post,
+      title: post.title.trim().slice(0, 180),
+      content: post.content.trim().slice(0, 4000),
+      authorName: post.authorName.trim().slice(0, 120),
+      imageUrl: post.imageUrl ? post.imageUrl.trim().slice(0, 900000) : undefined,
+      attachmentUrl: post.attachmentUrl ? post.attachmentUrl.trim().slice(0, 500) : undefined,
+      attachmentLabel: post.attachmentLabel ? post.attachmentLabel.trim().slice(0, 80) : undefined,
+      tags: Array.isArray(post.tags)
+        ? post.tags
+            .map((t) => t.trim())
+            .filter(Boolean)
+            .slice(0, 10)
+        : undefined,
+      likesCount: Math.max(0, Math.min(100000, Number(post.likesCount || 0))),
+      updatedAt: new Date().toISOString(),
+    });
+    await setDoc(doc(db, 'activity_posts', post.id), payload, { merge: true });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `activity_posts/${post.id}`);
+  }
+}
+
+export async function deleteActivityPostFromFirestore(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'activity_posts', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `activity_posts/${id}`);
+  }
+}
+
+export function subscribeToActivityPosts(
+  callback: (list: ActivityPost[]) => void
+): () => void {
+  try {
+    const q = query(collection(db, 'activity_posts'), orderBy('createdAt', 'desc'), limit(100));
+    return onSnapshot(
+      q,
+      (snap) => {
+        if (!snap.empty || !snap.metadata.fromCache) {
+          callback(sortActivityPosts(snap.docs.map((d) => d.data() as ActivityPost)));
+        }
+      },
+      (err) => console.warn('[Firestore] Activity posts subscription error:', err)
     );
   } catch {
     return () => {};

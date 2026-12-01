@@ -24,8 +24,10 @@ import {
   ClipboardList,
   ExternalLink,
   Phone,
+  Newspaper,
 } from 'lucide-react';
-import { ActivityEvent, ActivityRegistration, AdminUser } from '../types';
+import { ActivityEvent, ActivityPost, ActivityRegistration, AdminUser } from '../types';
+import { KegiatanPostsPanel } from './KegiatanPostsPanel';
 import {
   CoachContactConfig,
   getCoachContactFromFirestore,
@@ -51,9 +53,12 @@ const COACH_CONTACT_STORAGE_KEY = 'itclub_coach_contact';
 interface KegiatanSectionProps {
   admin?: AdminUser;
   activities: ActivityEvent[];
+  activityPosts?: ActivityPost[];
   onAddActivity?: (activity: ActivityEvent) => void;
   onUpdateActivity?: (activity: ActivityEvent) => void;
   onDeleteActivity?: (id: string) => void;
+  onSavePost?: (post: ActivityPost) => Promise<void>;
+  onDeletePost?: (id: string) => Promise<void>;
   onOpenAdminModal?: () => void;
   onOpenJoinModal: () => void;
 }
@@ -71,12 +76,17 @@ interface RegistrationSuccessResult {
 export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
   admin,
   activities,
+  activityPosts = [],
   onAddActivity,
   onUpdateActivity,
   onDeleteActivity,
+  onSavePost,
+  onDeletePost,
   onOpenAdminModal,
   onOpenJoinModal,
 }) => {
+  const [activeSubTab, setActiveSubTab] = useState<'posts' | 'agenda'>('posts');
+  const [openPostComposerSignal, setOpenPostComposerSignal] = useState(0);
   const [registeredIds, setRegisteredIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(REGISTERED_STORAGE_KEY);
@@ -505,11 +515,23 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
             </button>
 
             <button
+              type="button"
+              onClick={() => {
+                setActiveSubTab('posts');
+                setOpenPostComposerSignal((n) => n + 1);
+              }}
+              className="px-4 py-2 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-teal-500/20 transition-all shrink-0"
+            >
+              <Newspaper className="w-4 h-4" />
+              <span>Buat Postingan</span>
+            </button>
+
+            <button
               onClick={handleOpenAdd}
               className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-cyan-500/20 transition-all shrink-0"
             >
               <Plus className="w-4 h-4" />
-              <span>Tambah Kegiatan Baru</span>
+              <span>Tambah Agenda</span>
             </button>
           </div>
         </div>
@@ -518,8 +540,8 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
           <div className="flex items-center gap-2.5">
             <Lock className="w-4 h-4 text-cyan-400 shrink-0" />
             <span>
-              <strong className="text-slate-200">Mode Publik:</strong> Klik{' '}
-              <strong className="text-cyan-300">Ikuti Kegiatan Ini</strong> untuk mengisi formulir pendaftaran yang langsung terhubung ke WhatsApp &amp; Email Pembina IT Club.
+              <strong className="text-slate-200">Mode Publik:</strong> Baca postingan terbaru IT Club atau buka tab{' '}
+              <strong className="text-cyan-300">Agenda &amp; Pendaftaran</strong> untuk mengikuti workshop dan kegiatan lab.
             </span>
           </div>
           {onOpenAdminModal && (
@@ -534,36 +556,56 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
       )}
 
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
         <div>
           <div className="flex items-center gap-2 text-cyan-400 font-mono text-xs uppercase tracking-wider mb-2">
             <Trophy className="w-4 h-4" />
-            <span>Agenda, Workshop &amp; Kompetisi Siswa</span>
+            <span>Postingan, Agenda &amp; Informasi IT Club</span>
           </div>
           <h2 className="text-3xl font-extrabold text-white tracking-tight">
-            Kegiatan &amp; Workshop IT Club
+            Kegiatan &amp; Informasi IT Club
           </h2>
           <p className="text-sm text-slate-400 mt-1 max-w-xl">
-            Ikuti sesi coding maraton, workshop pictoblox, dan kompetisi internal laboratorium sekolah.
+            Dokumentasi kegiatan, informasi terbaru IT Club, serta agenda workshop dan kompetisi laboratorium sekolah.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {isTeacher && (
-            <button
-              onClick={handleOpenAdd}
-              className="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-2 shadow-md shadow-cyan-500/20 transition-all"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Kegiatan</span>
-            </button>
-          )}
-
+        <div className="flex items-center gap-3 flex-wrap">
           <button
             onClick={onOpenJoinModal}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 text-xs font-bold hover:opacity-95 shadow-md shadow-cyan-500/20"
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 text-xs font-bold hover:opacity-95 shadow-md shadow-cyan-500/20 whitespace-nowrap"
           >
             Gabung Member IT Club
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation Tabs: Postingan & Informasi vs Agenda & Pendaftaran */}
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('posts')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition-colors ${
+              activeSubTab === 'posts'
+                ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Newspaper className="w-4 h-4" />
+            <span>Postingan &amp; Informasi ({activityPosts.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('agenda')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition-colors ${
+              activeSubTab === 'agenda'
+                ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Calendar className="w-4 h-4" />
+            <span>Agenda &amp; Pendaftaran ({activities.length})</span>
           </button>
         </div>
       </div>
@@ -576,8 +618,28 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
         </div>
       )}
 
-      {/* Activities Grid */}
-      {activities.length === 0 ? (
+      {/* TAB 1: POSTINGAN KEGIATAN & INFORMASI IT CLUB */}
+      {activeSubTab === 'posts' && (
+        <KegiatanPostsPanel
+          admin={admin}
+          posts={activityPosts}
+          onSavePost={async (post) => {
+            if (onSavePost) {
+              await onSavePost(post);
+            }
+          }}
+          onDeletePost={async (id) => {
+            if (onDeletePost) {
+              await onDeletePost(id);
+            }
+          }}
+          onToast={showToast}
+          openComposerSignal={openPostComposerSignal}
+        />
+      )}
+
+      {/* TAB 2: AGENDA & PENDAFTARAN KEGIATAN */}
+      {activeSubTab === 'agenda' && (activities.length === 0 ? (
         <div className="text-center py-16 bg-[#0b1120] border border-slate-800 rounded-2xl p-8">
           <Trophy className="w-12 h-12 text-slate-600 mx-auto mb-3" />
           <h3 className="text-lg font-bold text-slate-300">Belum Ada Agenda Kegiatan</h3>
@@ -777,7 +839,7 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
             );
           })}
         </div>
-      )}
+      ))}
 
       {/* ================================================================= */}
       {/* MODAL FORM PENDAFTARAN KEGIATAN (NAMA, KELAS, NO WA, ALASAN)      */}

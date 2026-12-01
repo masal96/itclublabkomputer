@@ -194,3 +194,26 @@ export interface LabAnnouncement {
   authorName: string;
   createdAt: string;
 }
+
+export type ActivityPostCategory =
+  | 'Dokumentasi Kegiatan'
+  | 'Informasi IT Club'
+  | 'Prestasi & Lomba'
+  | 'Pengumuman'
+  | 'Tips & Tutorial';
+
+export interface ActivityPost {
+  id: string;
+  title: string;
+  category: ActivityPostCategory;
+  content: string;
+  imageUrl?: string;
+  attachmentUrl?: string;
+  attachmentLabel?: string;
+  tags?: string[];
+  pinned: boolean;
+  likesCount?: number;
+  authorName: string;
+  createdAt: string;
+  updatedAt?: string;
+}

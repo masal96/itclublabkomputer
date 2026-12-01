@@ -49,6 +49,7 @@ import {
   LabAnnouncement,
   StaffRoleEntry,
   PembinaCardProfile,
+  ActivityPost,
 } from './types';
 
 import {
@@ -97,6 +98,11 @@ import {
   saveAnnouncementToFirestore,
   deleteAnnouncementFromFirestore,
   subscribeToAnnouncements,
+  INITIAL_ACTIVITY_POSTS,
+  getOrSeedActivityPosts,
+  saveActivityPostToFirestore,
+  deleteActivityPostFromFirestore,
+  subscribeToActivityPosts,
   subscribeToStaffRoles,
   saveStaffRoleToFirestore,
   deleteStaffRoleFromFirestore,
@@ -222,6 +228,16 @@ export default function App() {
   // Lab Announcements
   const [announcements, setAnnouncements] = useState<LabAnnouncement[]>(INITIAL_ANNOUNCEMENTS);
 
+  // Activity Posts & IT Club Information Feed
+  const [activityPosts, setActivityPosts] = useState<ActivityPost[]>(() => {
+    try {
+      const saved = localStorage.getItem('itclub_activity_posts');
+      return saved ? JSON.parse(saved) : INITIAL_ACTIVITY_POSTS;
+    } catch {
+      return INITIAL_ACTIVITY_POSTS;
+    }
+  });
+
   // Staff Roles (Multi-Role RBAC)
   const [staffRoles, setStaffRoles] = useState<StaffRoleEntry[]>([]);
 
@@ -277,6 +293,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('itclub_modules', JSON.stringify(learningModules));
   }, [learningModules]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('itclub_activity_posts', JSON.stringify(activityPosts));
+    } catch {
+      // ignore localStorage quota error when posts contain large photos
+    }
+  }, [activityPosts]);
 
   // Synchronize with Firebase Firestore Server
   useEffect(() => {
@@ -400,6 +424,16 @@ export default function App() {
       if (Array.isArray(liveList)) setAnnouncements(liveList);
     });
 
+    // 9b. Activity Posts & IT Club Information Feed
+    getOrSeedActivityPosts()
+      .then((list) => {
+        if (Array.isArray(list)) setActivityPosts(list);
+      })
+      .catch((err) => console.warn('Firestore getOrSeedActivityPosts error:', err));
+    const unsubActivityPosts = subscribeToActivityPosts((livePosts) => {
+      if (Array.isArray(livePosts)) setActivityPosts(livePosts);
+    });
+
     // 10. Sync Pembina Profile & Coach Contact across Navbar, Login, Footer, Reports
     getPembinaCardFromFirestore()
       .then((p) => {
@@ -429,6 +463,7 @@ export default function App() {
       unsubModules();
       unsubSubmissions();
       unsubAnnouncements();
+      unsubActivityPosts();
       unsubPembina();
       unsubCoachContact();
     };
@@ -759,6 +794,24 @@ export default function App() {
     setAnnouncements((prev) => prev.filter((a) => a.id !== id));
   };
 
+  // Activity Posts Handlers
+  const handleSaveActivityPost = async (post: ActivityPost) => {
+    await saveActivityPostToFirestore(post);
+    setActivityPosts((prev) => {
+      const exists = prev.some((p) => p.id === post.id);
+      const next = exists ? prev.map((p) => (p.id === post.id ? post : p)) : [post, ...prev];
+      return [...next].sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return (b.createdAt || '').localeCompare(a.createdAt || '');
+      });
+    });
+  };
+
+  const handleDeleteActivityPost = async (id: string) => {
+    await deleteActivityPostFromFirestore(id);
+    setActivityPosts((prev) => prev.filter((p) => p.id !== id));
+  };
+
   // Staff Roles Handlers
   const handleSaveStaffRole = async (entry: StaffRoleEntry) => {
     await saveStaffRoleToFirestore(entry);
@@ -1044,9 +1097,12 @@ export default function App() {
           <KegiatanSection
             admin={admin}
             activities={activityList}
+            activityPosts={activityPosts}
             onAddActivity={handleAddActivity}
             onUpdateActivity={handleUpdateActivity}
             onDeleteActivity={handleDeleteActivity}
+            onSavePost={handleSaveActivityPost}
+            onDeletePost={handleDeleteActivityPost}
             onOpenAdminModal={() => setAdminModalOpen(true)}
             onOpenJoinModal={() => setJoinModalOpen(true)}
           />
