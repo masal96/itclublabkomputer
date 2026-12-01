@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { AdminUser } from '../types';
 import { PWAInstallButton } from './PWAControls';
+import itclubLogo from '../assets/images/itclub_logo_icon_1796099152261.jpg';
 
 interface NavbarProps {
   activeTab: string;
@@ -139,10 +140,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClick={() => handleNavClick('beranda')}
             className="flex items-center gap-3 group text-left focus:outline-none"
           >
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-500 via-teal-500 to-violet-600 p-[1.5px] transition-transform group-hover:scale-105 shadow-lg shadow-cyan-500/20">
-              <div className="w-full h-full bg-[#0b1120] rounded-[10px] flex items-center justify-center">
-                <Code2 className="w-6 h-6 text-cyan-400 group-hover:text-cyan-300 transition-colors" />
-              </div>
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-500 via-teal-500 to-violet-600 p-[1.5px] transition-transform group-hover:scale-105 shadow-lg shadow-cyan-500/20 overflow-hidden shrink-0">
+              <img
+                src={itclubLogo}
+                alt="Logo IT Club Lab Komputer"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover rounded-[10px]"
+              />
             </div>
             <div className="flex flex-col">
               <div className="flex items-center gap-1.5">

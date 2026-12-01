@@ -1,5 +1,6 @@
 import React from 'react';
-import { Code2, ShieldCheck, Mail, MapPin, Phone, Github, Terminal, Radio } from 'lucide-react';
+import { ShieldCheck, Mail, MapPin, Phone, Github, Terminal, Radio } from 'lucide-react';
+import itclubLogo from '../assets/images/itclub_logo_icon_1796099152261.jpg';
 
 interface FooterProps {
   setActiveTab: (tab: string) => void;
@@ -24,10 +25,13 @@ export const Footer: React.FC<FooterProps> = ({
           {/* Brand & Mission */}
           <div className="lg:col-span-2 space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 via-teal-500 to-violet-600 p-[1.5px]">
-                <div className="w-full h-full bg-[#080c16] rounded-[9px] flex items-center justify-center">
-                  <Code2 className="w-5 h-5 text-cyan-400" />
-                </div>
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 via-teal-500 to-violet-600 p-[1.5px] overflow-hidden shrink-0">
+                <img
+                  src={itclubLogo}
+                  alt="Logo IT Club Lab Komputer"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover rounded-[9px]"
+                />
               </div>
               <div>
                 <span className="text-lg font-bold text-white tracking-tight">IT CLUB</span>

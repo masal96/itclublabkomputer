@@ -58,8 +58,11 @@ interface KegiatanPostsPanelProps {
   posts: ActivityPost[];
   onSavePost: (post: ActivityPost) => Promise<void>;
   onDeletePost: (id: string) => Promise<void>;
-  onToast: (message: string) => void;
+  onToast?: (message: string) => void;
   openComposerSignal?: number;
+  compact?: boolean;
+  maxItems?: number;
+  onViewAll?: () => void;
 }
 
 export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
@@ -69,8 +72,21 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
   onDeletePost,
   onToast,
   openComposerSignal = 0,
+  compact = false,
+  maxItems,
+  onViewAll,
 }) => {
   const isTeacher = !!admin?.isAuthenticated;
+  const [localToast, setLocalToast] = useState<string | null>(null);
+
+  const notify = (msg: string) => {
+    if (onToast) {
+      onToast(msg);
+    } else {
+      setLocalToast(msg);
+      setTimeout(() => setLocalToast(null), 4500);
+    }
+  };
 
   const [selectedCategory, setSelectedCategory] = useState<'Semua' | ActivityPostCategory>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -235,7 +251,7 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
       if (viewingPost?.id === payload.id) {
         setViewingPost(payload);
       }
-      onToast(
+      notify(
         editingPost
           ? `Postingan "${payload.title}" berhasil diperbarui.`
           : `Postingan baru "${payload.title}" berhasil diterbitkan.`
@@ -260,13 +276,13 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
       if (viewingPost?.id === post.id) {
         setViewingPost(updated);
       }
-      onToast(
+      notify(
         updated.pinned
           ? `Postingan "${post.title}" disematkan di bagian atas.`
           : `Sematkan dilepas dari "${post.title}".`
       );
     } catch {
-      onToast('Gagal mengubah status sematkan postingan.');
+      notify('Gagal mengubah status sematkan postingan.');
     }
   };
 
@@ -314,20 +330,30 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
       if (viewingPost?.id === deletingPost.id) {
         setViewingPost(null);
       }
-      onToast(`Postingan "${deletingPost.title}" berhasil dihapus.`);
+      notify(`Postingan "${deletingPost.title}" berhasil dihapus.`);
       setDeletingPost(null);
     } catch {
-      onToast('Gagal menghapus postingan dari server.');
+      notify('Gagal menghapus postingan dari server.');
     } finally {
       setIsDeleting(false);
     }
   };
 
   const previewResolved = resolvePostImage(formImageUrl);
+  const displayedPosts = maxItems ? filteredPosts.slice(0, maxItems) : filteredPosts;
+  const hasMorePosts = Boolean(maxItems && filteredPosts.length > maxItems);
 
   return (
     <div className="space-y-6">
-      {/* Filter Controls & Search Bar */}
+      {localToast && (
+        <div className="p-4 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 text-xs flex items-center gap-3 animate-fadeIn">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+          <span>{localToast}</span>
+        </div>
+      )}
+
+      {/* Filter Controls & Search Bar (hidden in compact home preview mode) */}
+      {!compact && (
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
           <button
@@ -385,9 +411,10 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Feed Grid */}
-      {filteredPosts.length === 0 ? (
+      {displayedPosts.length === 0 ? (
         <div className="text-center py-16 bg-[#0b1120] border border-slate-800 rounded-2xl px-6">
           <Newspaper className="w-11 h-11 text-slate-600 mx-auto mb-3" />
           <h3 className="text-base font-bold text-slate-200">
@@ -412,12 +439,16 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
           )}
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredPosts.map((post, idx) => {
+          {displayedPosts.map((post, idx) => {
             const imgSrc = resolvePostImage(post.imageUrl);
             const hasWorkingImage = Boolean(imgSrc && !failedImages[post.id]);
             const isLiked = likedIds.includes(post.id);
-            const isFeaturedWide = idx === 0 && post.pinned && filteredPosts.length >= 2;
+            const isFeaturedWide =
+              idx === 0 &&
+              post.pinned &&
+              (displayedPosts.length === 2 || displayedPosts.length >= 4);
 
             return (
               <article
@@ -561,6 +592,18 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
             );
           })}
         </div>
+        {hasMorePosts && onViewAll && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              onClick={onViewAll}
+              className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-cyan-300 transition-colors"
+            >
+              Lihat Semua Postingan ({filteredPosts.length})
+            </button>
+          </div>
+        )}
+        </>
       )}
 
       {/* ======================================================== */}
