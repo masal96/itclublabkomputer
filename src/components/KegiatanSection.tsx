@@ -59,6 +59,8 @@ interface KegiatanSectionProps {
   onDeleteActivity?: (id: string) => void;
   onSavePost?: (post: ActivityPost) => Promise<void>;
   onDeletePost?: (id: string) => Promise<void>;
+  onRefreshPosts?: () => Promise<void>;
+  isLoadingPosts?: boolean;
   onOpenAdminModal?: () => void;
   onOpenJoinModal: () => void;
 }
@@ -82,6 +84,8 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
   onDeleteActivity,
   onSavePost,
   onDeletePost,
+  onRefreshPosts,
+  isLoadingPosts = false,
   onOpenAdminModal,
   onOpenJoinModal,
 }) => {
@@ -633,6 +637,8 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
               await onDeletePost(id);
             }
           }}
+          onRefresh={onRefreshPosts}
+          isLoading={isLoadingPosts}
           onToast={showToast}
           openComposerSignal={openPostComposerSignal}
         />

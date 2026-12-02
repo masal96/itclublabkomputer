@@ -18,6 +18,7 @@ import {
   Share2,
   Check,
   Newspaper,
+  RefreshCw,
 } from 'lucide-react';
 import { ActivityPost, ActivityPostCategory, AdminUser } from '../types';
 import { compressImageFile } from '../utils/imageCompression';
@@ -53,11 +54,38 @@ function formatPostDate(iso: string): string {
   }
 }
 
+function formatFirestoreSaveError(err: unknown): string {
+  let raw = err instanceof Error ? err.message : String(err || '');
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.error === 'string') {
+      raw = parsed.error;
+    }
+  } catch {
+    // plain message
+  }
+  const lower = raw.toLowerCase();
+  if (lower.includes('permission') || lower.includes('insufficient')) {
+    return 'Akses ditolak oleh aturan keamanan Cloud Firestore. Pastikan semua kolom valid dan foto tidak melebihi batas.';
+  }
+  if (lower.includes('too large') || lower.includes('ukuran foto') || lower.includes('maximum') || lower.includes('1048576')) {
+    return 'Ukuran foto terlalu besar untuk Cloud Firestore (maks. 1 MB). Coba pilih foto dengan ukuran lebih kecil.';
+  }
+  if (lower.includes('timeout') || lower.includes('offline') || lower.includes('network') || lower.includes('unavailable')) {
+    return 'Koneksi ke server Cloud Firestore terputus atau timeout. Periksa jaringan internet Anda lalu klik Terbitkan lagi.';
+  }
+  return raw
+    ? `Gagal menyimpan ke Cloud Firestore: ${raw}`
+    : 'Gagal menyimpan postingan ke Cloud Firestore. Periksa koneksi internet Anda lalu coba lagi.';
+}
+
 interface KegiatanPostsPanelProps {
   admin?: AdminUser;
   posts: ActivityPost[];
   onSavePost: (post: ActivityPost) => Promise<void>;
   onDeletePost: (id: string) => Promise<void>;
+  onRefresh?: () => Promise<void>;
+  isLoading?: boolean;
   onToast?: (message: string) => void;
   openComposerSignal?: number;
   compact?: boolean;
@@ -70,6 +98,8 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
   posts,
   onSavePost,
   onDeletePost,
+  onRefresh,
+  isLoading = false,
   onToast,
   openComposerSignal = 0,
   compact = false,
@@ -78,6 +108,20 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
 }) => {
   const isTeacher = !!admin?.isAuthenticated;
   const [localToast, setLocalToast] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleManualRefresh = async () => {
+    if (!onRefresh || isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await onRefresh();
+      notify('Postingan berhasil disinkronkan dari Cloud Firestore.');
+    } catch {
+      notify('Gagal menyinkronkan postingan dari server. Periksa koneksi internet Anda.');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const notify = (msg: string) => {
     if (onToast) {
@@ -185,8 +229,8 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
     setIsCompressingImage(true);
     try {
       const compressed = await compressImageFile(file, {
-        maxDimension: 1080,
-        maxDataUrlLength: 550_000,
+        maxDimension: 1024,
+        maxDataUrlLength: 420_000,
       });
       setFormImageUrl(compressed);
     } catch (err) {
@@ -238,7 +282,7 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
       tags: parsedTags.length > 0 ? parsedTags : undefined,
       pinned: formPinned,
       likesCount: editingPost?.likesCount ?? 0,
-      authorName: editingPost?.authorName || admin?.name || 'Pembina IT Club',
+      authorName: (editingPost?.authorName || admin?.name || 'Pembina IT Club').trim() || 'Pembina IT Club',
       createdAt: editingPost?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -253,13 +297,11 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
       }
       notify(
         editingPost
-          ? `Postingan "${payload.title}" berhasil diperbarui.`
-          : `Postingan baru "${payload.title}" berhasil diterbitkan.`
+          ? `Postingan "${payload.title}" berhasil diperbarui di Cloud Firestore & tampil untuk publik.`
+          : `Postingan baru "${payload.title}" berhasil disimpan ke Cloud Firestore & langsung tampil untuk publik.`
       );
-    } catch {
-      setFormError(
-        'Gagal menyimpan postingan ke Cloud Firestore. Periksa koneksi internet Anda lalu coba lagi.'
-      );
+    } catch (err) {
+      setFormError(formatFirestoreSaveError(err));
     } finally {
       setIsSavingPost(false);
     }
@@ -399,6 +441,19 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
             />
           </div>
 
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={isRefreshing}
+              title="Muat ulang postingan terbaru dari Cloud Firestore"
+              className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-cyan-300 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
+              <span className="hidden sm:inline">{isRefreshing ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
+            </button>
+          )}
+
           {isTeacher && (
             <button
               type="button"
@@ -414,7 +469,24 @@ export const KegiatanPostsPanel: React.FC<KegiatanPostsPanelProps> = ({
       )}
 
       {/* Feed Grid */}
-      {displayedPosts.length === 0 ? (
+      {isLoading && posts.length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {[0, 1, 2].map((skeletonIdx) => (
+            <div
+              key={skeletonIdx}
+              className="rounded-2xl bg-[#0b1120] border border-slate-800 overflow-hidden animate-pulse"
+            >
+              <div className="aspect-video bg-slate-900" />
+              <div className="p-6 space-y-3">
+                <div className="h-3 w-32 bg-slate-800 rounded" />
+                <div className="h-5 w-4/5 bg-slate-800 rounded" />
+                <div className="h-3 w-full bg-slate-800/80 rounded" />
+                <div className="h-3 w-2/3 bg-slate-800/80 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : displayedPosts.length === 0 ? (
         <div className="text-center py-16 bg-[#0b1120] border border-slate-800 rounded-2xl px-6">
           <Newspaper className="w-11 h-11 text-slate-600 mx-auto mb-3" />
           <h3 className="text-base font-bold text-slate-200">

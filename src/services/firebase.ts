@@ -1,11 +1,13 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
-  getFirestore, 
+  getFirestore,
+  initializeFirestore,
   collection, 
   doc, 
   setDoc, 
   deleteDoc,
-  getDocs, 
+  getDocs,
+  getDocsFromServer,
   getDoc,
   getDocFromServer,
   onSnapshot, 
@@ -70,10 +72,24 @@ export const FIREBASE_CONFIG = {
 // Initialize Firebase App
 const app = getApps().length > 0 ? getApp() : initializeApp(FIREBASE_CONFIG);
 
-// Initialize Firestore with specific database ID
-export const db: Firestore = FIREBASE_CONFIG.firestoreDatabaseId && FIREBASE_CONFIG.firestoreDatabaseId !== '(default)'
-  ? getFirestore(app, FIREBASE_CONFIG.firestoreDatabaseId)
-  : getFirestore(app);
+// Initialize Firestore with specific database ID & auto-detected long polling
+// so school/lab networks behind proxies or firewalls never stall writes or live sync.
+function createFirestoreInstance(): Firestore {
+  const targetDbId =
+    FIREBASE_CONFIG.firestoreDatabaseId && FIREBASE_CONFIG.firestoreDatabaseId !== '(default)'
+      ? FIREBASE_CONFIG.firestoreDatabaseId
+      : undefined;
+
+  try {
+    return targetDbId
+      ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, targetDbId)
+      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+  } catch {
+    return targetDbId ? getFirestore(app, targetDbId) : getFirestore(app);
+  }
+}
+
+export const db: Firestore = createFirestoreInstance();
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
@@ -1264,55 +1280,139 @@ function sortActivityPosts(list: ActivityPost[]): ActivityPost[] {
   });
 }
 
-export async function getOrSeedActivityPosts(): Promise<ActivityPost[]> {
+function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+export async function fetchActivityPostsFromServer(): Promise<ActivityPost[]> {
+  const snap = await withTimeout(
+    getDocsFromServer(collection(db, 'activity_posts')),
+    12000,
+    'Waktu sinkronisasi Cloud Firestore habis. Periksa koneksi internet Anda.'
+  );
+  return sortActivityPosts(snap.docs.map((d) => d.data() as ActivityPost));
+}
+
+export async function getOrSeedActivityPosts(): Promise<ActivityPost[] | null> {
   try {
-    const snap = await getDocs(collection(db, 'activity_posts'));
+    let snap;
+    try {
+      snap = await withTimeout(
+        getDocsFromServer(collection(db, 'activity_posts')),
+        12000,
+        'Server fetch timeout'
+      );
+    } catch (serverErr) {
+      console.warn('[Firestore] Server fetch activity_posts failed, trying cache fallback:', serverErr);
+      snap = await getDocs(collection(db, 'activity_posts'));
+    }
+
     if (!snap.empty) {
       return sortActivityPosts(snap.docs.map((d) => d.data() as ActivityPost));
     }
+
     const metaRef = doc(db, 'settings', 'activity_posts_meta');
-    const metaSnap = await getDoc(metaRef);
+    let metaSnap;
+    try {
+      metaSnap = await getDocFromServer(metaRef);
+    } catch {
+      metaSnap = await getDoc(metaRef);
+    }
     if (metaSnap.exists()) return [];
 
     for (const post of INITIAL_ACTIVITY_POSTS) {
       await setDoc(doc(db, 'activity_posts', post.id), sanitizeForFirestore(post));
     }
     await setDoc(metaRef, { seeded: true, seededAt: new Date().toISOString() }, { merge: true });
-    return INITIAL_ACTIVITY_POSTS;
+    return sortActivityPosts(INITIAL_ACTIVITY_POSTS);
   } catch (err) {
     console.warn('[Firestore] Error fetching activity posts:', err);
-    return INITIAL_ACTIVITY_POSTS;
+    return null;
   }
 }
 
-export async function saveActivityPostToFirestore(post: ActivityPost): Promise<void> {
+export async function saveActivityPostToFirestore(post: ActivityPost): Promise<ActivityPost> {
+  const cleanId = post.id.trim().replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128);
+  const cleanTitle = post.title.trim().slice(0, 180);
+  const cleanContent = post.content.trim().slice(0, 4000);
+  const cleanAuthor = (post.authorName || '').trim().slice(0, 120) || 'Pembina IT Club';
+  const cleanCreatedAt = (post.createdAt || new Date().toISOString()).trim().slice(0, 64);
+  const cleanUpdatedAt = new Date().toISOString();
+  const cleanImage = post.imageUrl ? post.imageUrl.trim() : '';
+  const cleanAttachUrl = post.attachmentUrl ? post.attachmentUrl.trim().slice(0, 500) : '';
+  const cleanAttachLabel = cleanAttachUrl
+    ? (post.attachmentLabel || '').trim().slice(0, 80) || 'Buka Tautan Terkait'
+    : '';
+  const cleanTags = Array.isArray(post.tags)
+    ? post.tags
+        .map((t) => String(t).trim())
+        .filter(Boolean)
+        .slice(0, 10)
+    : [];
+
+  if (cleanImage.length > 850_000) {
+    throw new Error(
+      'Ukuran foto terlalu besar untuk disimpan di Cloud Firestore. Gunakan foto lain atau ukuran lebih kecil.'
+    );
+  }
+
+  // Strictly build only allowed schema keys so Firestore rules never reject unexpected fields,
+  // and write without { merge: true } so removing an image/link/tags cleanly removes them on server.
+  const payload = sanitizeForFirestore({
+    id: cleanId,
+    title: cleanTitle,
+    category: post.category,
+    content: cleanContent,
+    imageUrl: cleanImage || undefined,
+    attachmentUrl: cleanAttachUrl || undefined,
+    attachmentLabel: cleanAttachLabel || undefined,
+    tags: cleanTags.length > 0 ? cleanTags : undefined,
+    pinned: Boolean(post.pinned),
+    likesCount: Math.max(0, Math.min(100000, Number(post.likesCount || 0))),
+    authorName: cleanAuthor,
+    createdAt: cleanCreatedAt,
+    updatedAt: cleanUpdatedAt,
+  });
+
+  const docRef = doc(db, 'activity_posts', cleanId);
+
   try {
-    const payload = sanitizeForFirestore({
-      ...post,
-      title: post.title.trim().slice(0, 180),
-      content: post.content.trim().slice(0, 4000),
-      authorName: post.authorName.trim().slice(0, 120),
-      imageUrl: post.imageUrl ? post.imageUrl.trim().slice(0, 900000) : undefined,
-      attachmentUrl: post.attachmentUrl ? post.attachmentUrl.trim().slice(0, 500) : undefined,
-      attachmentLabel: post.attachmentLabel ? post.attachmentLabel.trim().slice(0, 80) : undefined,
-      tags: Array.isArray(post.tags)
-        ? post.tags
-            .map((t) => t.trim())
-            .filter(Boolean)
-            .slice(0, 10)
-        : undefined,
-      likesCount: Math.max(0, Math.min(100000, Number(post.likesCount || 0))),
-      updatedAt: new Date().toISOString(),
-    });
-    await setDoc(doc(db, 'activity_posts', post.id), payload, { merge: true });
+    await withTimeout(
+      setDoc(docRef, payload),
+      15000,
+      'Gagal terhubung ke server Cloud Firestore (timeout). Pastikan koneksi internet stabil lalu coba lagi.'
+    );
+
+    // Confirm the write actually reached Cloud Firestore server (not only local offline cache)
+    const serverCheck = await withTimeout(
+      getDocFromServer(docRef),
+      10000,
+      'Postingan belum terkonfirmasi di server Cloud Firestore. Periksa koneksi internet Anda.'
+    );
+
+    if (!serverCheck.exists()) {
+      throw new Error('Dokumen tidak ditemukan di server Cloud Firestore setelah disimpan.');
+    }
+
+    return serverCheck.data() as ActivityPost;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `activity_posts/${post.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `activity_posts/${cleanId}`);
   }
 }
 
 export async function deleteActivityPostFromFirestore(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'activity_posts', id));
+    await withTimeout(
+      deleteDoc(doc(db, 'activity_posts', id)),
+      15000,
+      'Gagal menghapus postingan di server Cloud Firestore (timeout).'
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `activity_posts/${id}`);
   }
@@ -1322,11 +1422,11 @@ export function subscribeToActivityPosts(
   callback: (list: ActivityPost[]) => void
 ): () => void {
   try {
-    const q = query(collection(db, 'activity_posts'), orderBy('createdAt', 'desc'), limit(100));
+    const col = collection(db, 'activity_posts');
     return onSnapshot(
-      q,
+      col,
       (snap) => {
-        if (!snap.empty || !snap.metadata.fromCache) {
+        if (!snap.metadata.fromCache || !snap.empty) {
           callback(sortActivityPosts(snap.docs.map((d) => d.data() as ActivityPost)));
         }
       },

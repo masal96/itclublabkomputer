@@ -8,6 +8,7 @@ import {
   Home,
   Newspaper,
   Plus,
+  RefreshCw,
   Trophy,
 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
@@ -101,8 +102,8 @@ import {
   saveAnnouncementToFirestore,
   deleteAnnouncementFromFirestore,
   subscribeToAnnouncements,
-  INITIAL_ACTIVITY_POSTS,
   getOrSeedActivityPosts,
+  fetchActivityPostsFromServer,
   saveActivityPostToFirestore,
   deleteActivityPostFromFirestore,
   subscribeToActivityPosts,
@@ -231,15 +232,21 @@ export default function App() {
   // Lab Announcements
   const [announcements, setAnnouncements] = useState<LabAnnouncement[]>(INITIAL_ANNOUNCEMENTS);
 
-  // Activity Posts & IT Club Information Feed
+  // Activity Posts & IT Club Information Feed (loaded live from Cloud Firestore, never masked by demo data on fresh devices)
   const [activityPosts, setActivityPosts] = useState<ActivityPost[]>(() => {
     try {
       const saved = localStorage.getItem('itclub_activity_posts');
-      return saved ? JSON.parse(saved) : INITIAL_ACTIVITY_POSTS;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch {
-      return INITIAL_ACTIVITY_POSTS;
+      // ignore invalid cache
     }
+    return [];
   });
+  const [isLoadingActivityPosts, setIsLoadingActivityPosts] = useState<boolean>(true);
+  const [isRefreshingHomePosts, setIsRefreshingHomePosts] = useState<boolean>(false);
   const [homePostComposerSignal, setHomePostComposerSignal] = useState(0);
 
   // Staff Roles (Multi-Role RBAC)
@@ -428,15 +435,43 @@ export default function App() {
       if (Array.isArray(liveList)) setAnnouncements(liveList);
     });
 
-    // 9b. Activity Posts & IT Club Information Feed
+    // 9b. Activity Posts & IT Club Information Feed (server-first + real-time + focus/online sync)
     getOrSeedActivityPosts()
       .then((list) => {
-        if (Array.isArray(list)) setActivityPosts(list);
+        if (Array.isArray(list)) {
+          setActivityPosts(list);
+        }
       })
-      .catch((err) => console.warn('Firestore getOrSeedActivityPosts error:', err));
+      .catch((err) => console.warn('Firestore getOrSeedActivityPosts error:', err))
+      .finally(() => {
+        setIsLoadingActivityPosts(false);
+      });
     const unsubActivityPosts = subscribeToActivityPosts((livePosts) => {
-      if (Array.isArray(livePosts)) setActivityPosts(livePosts);
+      if (Array.isArray(livePosts)) {
+        setActivityPosts(livePosts);
+        setIsLoadingActivityPosts(false);
+      }
     });
+
+    const syncPostsFromCloud = () => {
+      fetchActivityPostsFromServer()
+        .then((fresh) => {
+          setActivityPosts(fresh);
+          setIsLoadingActivityPosts(false);
+        })
+        .catch(() => {
+          // keep current state quietly if temporarily offline
+        });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncPostsFromCloud();
+      }
+    };
+
+    window.addEventListener('online', syncPostsFromCloud);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     // 10. Sync Pembina Profile & Coach Contact across Navbar, Login, Footer, Reports
     getPembinaCardFromFirestore()
@@ -470,6 +505,8 @@ export default function App() {
       unsubActivityPosts();
       unsubPembina();
       unsubCoachContact();
+      window.removeEventListener('online', syncPostsFromCloud);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
@@ -799,11 +836,19 @@ export default function App() {
   };
 
   // Activity Posts Handlers
+  const handleRefreshActivityPosts = async () => {
+    const fresh = await fetchActivityPostsFromServer();
+    setActivityPosts(fresh);
+    setIsLoadingActivityPosts(false);
+  };
+
   const handleSaveActivityPost = async (post: ActivityPost) => {
-    await saveActivityPostToFirestore(post);
+    const confirmedPost = await saveActivityPostToFirestore(post);
     setActivityPosts((prev) => {
-      const exists = prev.some((p) => p.id === post.id);
-      const next = exists ? prev.map((p) => (p.id === post.id ? post : p)) : [post, ...prev];
+      const exists = prev.some((p) => p.id === confirmedPost.id);
+      const next = exists
+        ? prev.map((p) => (p.id === confirmedPost.id ? confirmedPost : p))
+        : [confirmedPost, ...prev];
       return [...next].sort((a, b) => {
         if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
         return (b.createdAt || '').localeCompare(a.createdAt || '');
@@ -852,6 +897,16 @@ export default function App() {
   const handleNavigateTab = (tab: string) => {
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (tab === 'beranda' || tab === 'kegiatan') {
+      fetchActivityPostsFromServer()
+        .then((fresh) => {
+          setActivityPosts(fresh);
+          setIsLoadingActivityPosts(false);
+        })
+        .catch(() => {
+          // ignore silent background refresh failure
+        });
+    }
   };
 
   const isProgramPage =
@@ -998,6 +1053,25 @@ export default function App() {
                   </div>
 
                   <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={isRefreshingHomePosts}
+                      onClick={async () => {
+                        setIsRefreshingHomePosts(true);
+                        try {
+                          await handleRefreshActivityPosts();
+                        } catch {
+                          // ignore silently
+                        } finally {
+                          setIsRefreshingHomePosts(false);
+                        }
+                      }}
+                      title="Muat ulang postingan terbaru dari Cloud Firestore"
+                      className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 hover:text-cyan-300 flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingHomePosts ? 'animate-spin text-cyan-400' : ''}`} />
+                      <span>Sinkronkan</span>
+                    </button>
                     {admin.isAuthenticated && (
                       <button
                         type="button"
@@ -1024,6 +1098,8 @@ export default function App() {
                   maxItems={6}
                   admin={admin}
                   posts={activityPosts}
+                  isLoading={isLoadingActivityPosts}
+                  onRefresh={handleRefreshActivityPosts}
                   onSavePost={handleSaveActivityPost}
                   onDeletePost={handleDeleteActivityPost}
                   openComposerSignal={homePostComposerSignal}
@@ -1159,6 +1235,8 @@ export default function App() {
             onDeleteActivity={handleDeleteActivity}
             onSavePost={handleSaveActivityPost}
             onDeletePost={handleDeleteActivityPost}
+            onRefreshPosts={handleRefreshActivityPosts}
+            isLoadingPosts={isLoadingActivityPosts}
             onOpenAdminModal={() => setAdminModalOpen(true)}
             onOpenJoinModal={() => setJoinModalOpen(true)}
           />
