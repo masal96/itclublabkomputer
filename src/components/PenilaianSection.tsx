@@ -773,16 +773,16 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
                 <Award className="w-3.5 h-3.5" />
                 Kelola Nilai Guru ({assessments.length})
               </button>
-            ) : (
+            ) : admin.isAuthenticated ? (
               <button
                 type="button"
                 onClick={onOpenAdminModal}
                 className="px-3.5 py-2 rounded-lg text-xs font-semibold text-amber-300 hover:text-amber-200 hover:bg-slate-800/60 transition-all flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Lock className="w-3.5 h-3.5" />
-                {admin.isAuthenticated ? 'Khusus Pembina Utama' : 'Input Nilai (Login Guru)'}
+                Khusus Pembina Utama
               </button>
-            )}
+            ) : null}
           </div>
 
           {onOpenVerifyCert && (

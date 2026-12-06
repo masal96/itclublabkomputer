@@ -12,7 +12,6 @@ import {
   Edit3,
   Trash2,
   ShieldCheck,
-  Lock,
   X,
   AlertCircle,
   MessageCircle,
@@ -86,7 +85,6 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
   onDeletePost,
   onRefreshPosts,
   isLoadingPosts = false,
-  onOpenAdminModal,
   onOpenJoinModal,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'posts' | 'agenda'>('posts');
@@ -474,8 +472,8 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
 
   return (
     <section className="py-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      {/* Teacher vs Public Status Banner */}
-      {isTeacher ? (
+      {/* Teacher Status Banner */}
+      {isTeacher && (
         <div className="mb-6 p-4 rounded-2xl bg-cyan-950/60 border border-cyan-500/40 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 shadow-lg shadow-cyan-950/40">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shrink-0">
@@ -538,24 +536,6 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
               <span>Tambah Agenda</span>
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="mb-6 p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-400">
-          <div className="flex items-center gap-2.5">
-            <Lock className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span>
-              <strong className="text-slate-200">Mode Publik:</strong> Baca postingan terbaru IT Club atau buka tab{' '}
-              <strong className="text-cyan-300">Agenda &amp; Pendaftaran</strong> untuk mengikuti workshop dan kegiatan lab.
-            </span>
-          </div>
-          {onOpenAdminModal && (
-            <button
-              onClick={onOpenAdminModal}
-              className="text-cyan-400 hover:text-cyan-300 font-semibold underline underline-offset-2 shrink-0 text-xs"
-            >
-              Masuk sebagai Guru
-            </button>
-          )}
         </div>
       )}
 

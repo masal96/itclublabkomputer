@@ -9,7 +9,6 @@ import {
   Trash2, 
   CheckCircle2, 
   ShieldAlert, 
-  Lock,
   Layers,
   Sparkles,
   X
@@ -31,7 +30,6 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
   onAddSchedule,
   onUpdateSchedule,
   onDeleteSchedule,
-  onOpenAdminModal,
 }) => {
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>('Senin');
   const [selectedRoom, setSelectedRoom] = useState<string>('Semua');
@@ -145,8 +143,8 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
         </div>
 
         {/* Teacher Role Status / Action */}
-        <div className="flex items-center gap-3">
-          {admin.isAuthenticated ? (
+        {admin.isAuthenticated && (
+          <div className="flex items-center gap-3">
             <button
               onClick={handleOpenAdd}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 text-xs font-bold hover:opacity-95 shadow-md shadow-cyan-500/20"
@@ -154,16 +152,8 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
               <Plus className="w-4 h-4" />
               <span>Tambah Jadwal Sesi</span>
             </button>
-          ) : (
-            <button
-              onClick={onOpenAdminModal}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 border border-violet-500/30 text-xs font-medium text-violet-300 hover:text-white transition-all"
-            >
-              <Lock className="w-3.5 h-3.5 text-amber-400" />
-              <span>Login Guru untuk Mengedit Jadwal</span>
-            </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Filters: Day Selector & Room Filter */}
