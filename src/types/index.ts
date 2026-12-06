@@ -217,3 +217,52 @@ export interface ActivityPost {
   createdAt: string;
   updatedAt?: string;
 }
+
+export type KasPaymentStatus = 'Lunas' | 'Belum Bayar' | 'Bebas Kas';
+
+export type KasExpenseCategory =
+  | 'Perlengkapan Lab'
+  | 'Konsumsi'
+  | 'Lomba & Kegiatan'
+  | 'Operasional'
+  | 'Lainnya';
+
+export interface KasMeeting {
+  id: string;
+  weekNumber: number;
+  date: string; // YYYY-MM-DD
+  title: string;
+  nominal: number;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface KasPayment {
+  id: string; // `${meetingId}__${studentId}`
+  meetingId: string;
+  studentId: string;
+  studentName: string;
+  studentClass: string;
+  division: string;
+  status: KasPaymentStatus;
+  amount: number;
+  paidAt?: string;
+  notes?: string;
+  recordedBy: string;
+  updatedAt: string;
+}
+
+export interface KasExpense {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  category: KasExpenseCategory;
+  amount: number;
+  notes?: string;
+  recordedBy: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+

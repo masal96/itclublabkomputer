@@ -272,6 +272,63 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "title", "category", "content", "pinned", "authorName", "createdAt"]
+    },
+    "KasMeeting": {
+      "title": "KasMeeting",
+      "description": "Weekly IT Club meeting cash collection session (private to Guru Pembina only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "weekNumber": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "title": { "type": "string", "maxLength": 180 },
+        "nominal": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "weekNumber", "date", "title", "nominal", "createdBy", "createdAt"]
+    },
+    "KasPayment": {
+      "title": "KasPayment",
+      "description": "Per-student cash payment status for a weekly IT Club meeting (private to Guru Pembina only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "meetingId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 160 },
+        "studentClass": { "type": "string", "maxLength": 80 },
+        "division": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Lunas", "Belum Bayar", "Bebas Kas"] },
+        "amount": { "type": "number" },
+        "paidAt": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "meetingId", "studentId", "studentName", "status", "amount", "recordedBy", "updatedAt"]
+    },
+    "KasExpense": {
+      "title": "KasExpense",
+      "description": "IT Club treasury expense record (private to Guru Pembina only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 20 },
+        "title": { "type": "string", "maxLength": 180 },
+        "category": {
+          "type": "string",
+          "enum": ["Perlengkapan Lab", "Konsumsi", "Lomba & Kegiatan", "Operasional", "Lainnya"]
+        },
+        "amount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "date", "title", "category", "amount", "recordedBy", "createdAt"]
     }
   },
   "firestore": {
@@ -326,6 +383,18 @@
     "/activity_posts/{postId}": {
       "schema": "ActivityPost",
       "description": "Collection of IT Club activity posts, documentation photos, and club information updates"
+    },
+    "/kas_meetings/{meetingId}": {
+      "schema": "KasMeeting",
+      "description": "Private weekly IT Club cash meetings accessible only by Guru Pembina"
+    },
+    "/kas_payments/{paymentId}": {
+      "schema": "KasPayment",
+      "description": "Private per-student weekly cash payment records accessible only by Guru Pembina"
+    },
+    "/kas_expenses/{expenseId}": {
+      "schema": "KasExpense",
+      "description": "Private IT Club cash expense ledger accessible only by Guru Pembina"
     }
   }
 }

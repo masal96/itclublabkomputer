@@ -15,6 +15,7 @@ import {
   BookOpen,
   FolderGit2,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { AdminUser } from '../types';
 import { PWAInstallButton } from './PWAControls';
@@ -98,6 +99,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
+  const isGuruPembina = admin.isAuthenticated && admin.role === 'guru_admin';
+
   const navItemsAfterKegiatan = [
     { id: 'jadwal', label: 'Jadwal' },
     { id: 'penilaian', label: 'Penilaian' },
@@ -116,6 +119,16 @@ export const Navbar: React.FC<NavbarProps> = ({
       label: 'Data Anggota',
       isProtected: true,
     },
+    ...(isGuruPembina
+      ? [
+          {
+            id: 'kas',
+            label: 'Uang Kas',
+            isProtected: true,
+            isPembinaOnly: true,
+          },
+        ]
+      : []),
   ];
 
   const handleNavClick = (id: string, isProtected?: boolean) => {
@@ -270,6 +283,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : 'text-slate-300 hover:text-white hover:bg-slate-800/40'
                   }`}
                 >
+                  {'isPembinaOnly' in item && item.isPembinaOnly && (
+                    <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
                   {item.label}
                   {item.isProtected && !admin.isAuthenticated && (
                     <Lock className="w-3.5 h-3.5 text-amber-400/80" />
@@ -443,7 +459,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
                   }`}
                 >
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-2">
+                    {'isPembinaOnly' in item && item.isPembinaOnly && (
+                      <Wallet className="w-4 h-4 text-emerald-400" />
+                    )}
+                    <span>{item.label}</span>
+                  </span>
                   {item.isProtected && !admin.isAuthenticated && (
                     <span className="flex items-center gap-1 text-[11px] font-mono text-amber-400">
                       <Lock className="w-3 h-3" /> Guru Only

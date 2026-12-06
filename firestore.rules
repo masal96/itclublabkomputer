@@ -26,6 +26,19 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email == 'dwiambalaziz@gmail.com';
     }
 
+    function emailToKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isGuruPembina() {
+      return isPrimaryPembina() || (
+        isSignedIn() &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/staff_roles/$(emailToKey(request.auth.token.email))) &&
+        get(/databases/$(database)/documents/staff_roles/$(emailToKey(request.auth.token.email))).data.role == 'guru_admin'
+      );
+    }
+
     function isOptionalString(d, field, maxLen) {
       return !(field in d) || (d[field] is string && d[field].size() <= maxLen);
     }
@@ -290,6 +303,58 @@ service cloud.firestore {
         && isOptionalString(d, 'updatedAt', 64);
     }
 
+    function isValidKasMeeting(d) {
+      return d.keys().hasAll(['id', 'weekNumber', 'date', 'title', 'nominal', 'createdBy', 'createdAt'])
+        && d.keys().hasOnly([
+          'id', 'weekNumber', 'date', 'title', 'nominal', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(d.id)
+        && d.weekNumber is number && d.weekNumber >= 1 && d.weekNumber <= 500
+        && d.date is string && d.date.size() >= 8 && d.date.size() <= 20
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 180
+        && d.nominal is number && d.nominal >= 0 && d.nominal <= 10000000
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 120
+        && d.createdAt is string && d.createdAt.size() >= 1 && d.createdAt.size() <= 64
+        && isOptionalString(d, 'notes', 500)
+        && isOptionalString(d, 'updatedAt', 64);
+    }
+
+    function isValidKasPayment(d) {
+      return d.keys().hasAll(['id', 'meetingId', 'studentId', 'studentName', 'status', 'amount', 'recordedBy', 'updatedAt'])
+        && d.keys().hasOnly([
+          'id', 'meetingId', 'studentId', 'studentName', 'studentClass', 'division',
+          'status', 'amount', 'paidAt', 'notes', 'recordedBy', 'updatedAt'
+        ])
+        && isValidId(d.id)
+        && isValidId(d.meetingId)
+        && isValidId(d.studentId)
+        && d.studentName is string && d.studentName.size() >= 1 && d.studentName.size() <= 160
+        && isOptionalString(d, 'studentClass', 80)
+        && isOptionalString(d, 'division', 80)
+        && d.status in ['Lunas', 'Belum Bayar', 'Bebas Kas']
+        && d.amount is number && d.amount >= 0 && d.amount <= 10000000
+        && isOptionalString(d, 'paidAt', 64)
+        && isOptionalString(d, 'notes', 300)
+        && d.recordedBy is string && d.recordedBy.size() >= 1 && d.recordedBy.size() <= 120
+        && d.updatedAt is string && d.updatedAt.size() >= 1 && d.updatedAt.size() <= 64;
+    }
+
+    function isValidKasExpense(d) {
+      return d.keys().hasAll(['id', 'date', 'title', 'category', 'amount', 'recordedBy', 'createdAt'])
+        && d.keys().hasOnly([
+          'id', 'date', 'title', 'category', 'amount', 'notes', 'recordedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(d.id)
+        && d.date is string && d.date.size() >= 8 && d.date.size() <= 20
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 180
+        && d.category in ['Perlengkapan Lab', 'Konsumsi', 'Lomba & Kegiatan', 'Operasional', 'Lainnya']
+        && d.amount is number && d.amount >= 1 && d.amount <= 100000000
+        && isOptionalString(d, 'notes', 500)
+        && d.recordedBy is string && d.recordedBy.size() >= 1 && d.recordedBy.size() <= 120
+        && d.createdAt is string && d.createdAt.size() >= 1 && d.createdAt.size() <= 64
+        && isOptionalString(d, 'updatedAt', 64);
+    }
+
     function isAllowedSettingId(settingId) {
       return settingId in ['whatsapp', 'pembina_card', 'coach_contact', 'attendance_meta', 'announcements_meta', 'activity_posts_meta'];
     }
@@ -443,6 +508,33 @@ service cloud.firestore {
       allow get: if isValidId(postId);
       allow create, update: if isValidId(postId) && isValidActivityPost(incoming());
       allow delete: if isValidId(postId);
+    }
+
+    // 14. Weekly Kas Meetings (Strictly Private: Guru Pembina Only, Zero Public Access)
+    match /kas_meetings/{meetingId} {
+      allow list: if isGuruPembina();
+      allow get: if isSignedIn() && isValidId(meetingId) && isGuruPembina();
+      allow create: if isSignedIn() && isValidId(meetingId) && isValidKasMeeting(incoming()) && incoming().id == meetingId && isGuruPembina();
+      allow update: if isSignedIn() && isValidId(meetingId) && isValidKasMeeting(incoming()) && incoming().id == meetingId && incoming().createdAt == resource.data.createdAt && isGuruPembina();
+      allow delete: if isSignedIn() && isValidId(meetingId) && isGuruPembina();
+    }
+
+    // 15. Weekly Kas Student Payments (Strictly Private: Guru Pembina Only, Zero Public Access)
+    match /kas_payments/{paymentId} {
+      allow list: if isGuruPembina();
+      allow get: if isSignedIn() && isValidId(paymentId) && isGuruPembina();
+      allow create: if isSignedIn() && isValidId(paymentId) && isValidKasPayment(incoming()) && incoming().id == paymentId && isGuruPembina();
+      allow update: if isSignedIn() && isValidId(paymentId) && isValidKasPayment(incoming()) && incoming().id == paymentId && incoming().meetingId == resource.data.meetingId && incoming().studentId == resource.data.studentId && isGuruPembina();
+      allow delete: if isSignedIn() && isValidId(paymentId) && isGuruPembina();
+    }
+
+    // 16. Weekly Kas Expenses Ledger (Strictly Private: Guru Pembina Only, Zero Public Access)
+    match /kas_expenses/{expenseId} {
+      allow list: if isGuruPembina();
+      allow get: if isSignedIn() && isValidId(expenseId) && isGuruPembina();
+      allow create: if isSignedIn() && isValidId(expenseId) && isValidKasExpense(incoming()) && incoming().id == expenseId && isGuruPembina();
+      allow update: if isSignedIn() && isValidId(expenseId) && isValidKasExpense(incoming()) && incoming().id == expenseId && incoming().createdAt == resource.data.createdAt && isGuruPembina();
+      allow delete: if isSignedIn() && isValidId(expenseId) && isGuruPembina();
     }
 
     // Connection test document

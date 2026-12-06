@@ -29,6 +29,7 @@ import { AnnouncementBanner } from './components/AnnouncementBanner';
 import { AnalyticsSection } from './components/AnalyticsSection';
 import { CertificateVerifyModal } from './components/CertificateVerifyModal';
 import { OfflineIndicator } from './components/PWAControls';
+import { UangKasSection } from './components/UangKasSection';
 
 import { 
   INITIAL_STUDENTS, 
@@ -54,6 +55,9 @@ import {
   StaffRoleEntry,
   PembinaCardProfile,
   ActivityPost,
+  KasMeeting,
+  KasPayment,
+  KasExpense,
 } from './types';
 
 import {
@@ -114,6 +118,18 @@ import {
   consumeGoogleRedirectResult,
   subscribeToFirebaseAuth,
   signOutFirebase,
+  fetchKasMeetingsFromServer,
+  saveKasMeetingToFirestore,
+  deleteKasMeetingWithPaymentsFromFirestore,
+  subscribeToKasMeetings,
+  fetchKasPaymentsFromServer,
+  saveKasPaymentToFirestore,
+  batchSaveKasPaymentsToFirestore,
+  subscribeToKasPayments,
+  fetchKasExpensesFromServer,
+  saveKasExpenseToFirestore,
+  deleteKasExpenseFromFirestore,
+  subscribeToKasExpenses,
 } from './services/firebase';
 import { getWhatsAppConfig, saveWhatsAppConfig } from './utils/whatsapp';
 
@@ -251,6 +267,13 @@ export default function App() {
 
   // Staff Roles (Multi-Role RBAC)
   const [staffRoles, setStaffRoles] = useState<StaffRoleEntry[]>([]);
+
+  // Weekly Kas Mingguan (Strictly Private — Guru Pembina Only, never persisted to public localStorage)
+  const [kasMeetings, setKasMeetings] = useState<KasMeeting[]>([]);
+  const [kasPayments, setKasPayments] = useState<KasPayment[]>([]);
+  const [kasExpenses, setKasExpenses] = useState<KasExpense[]>([]);
+  const [isLoadingKas, setIsLoadingKas] = useState<boolean>(false);
+  const [kasSyncError, setKasSyncError] = useState<string | null>(null);
 
   // Synced Pembina Profile & Coach Contact
   const [pembinaProfile, setPembinaProfile] = useState<PembinaCardProfile>({
@@ -514,6 +537,11 @@ export default function App() {
   useEffect(() => {
     if (!admin.isAuthenticated) {
       setStaffRoles([]);
+      setKasMeetings([]);
+      setKasPayments([]);
+      setKasExpenses([]);
+      setIsLoadingKas(false);
+      setKasSyncError(null);
       return;
     }
 
@@ -537,17 +565,73 @@ export default function App() {
       }
     });
 
-    // Subscribe to staff_roles only when signed in via verified Google Primary Pembina account
+    // Subscribe to staff_roles & private weekly kas ONLY when signed in as Guru Pembina
     let unsubStaffRoles = () => {};
+    let unsubKasMeetings = () => {};
+    let unsubKasPayments = () => {};
+    let unsubKasExpenses = () => {};
+
     if (admin.role === 'guru_admin' && admin.authProvider === 'google') {
       unsubStaffRoles = subscribeToStaffRoles((liveRoles) => {
         if (Array.isArray(liveRoles)) setStaffRoles(liveRoles);
       });
+
+      setIsLoadingKas(true);
+      setKasSyncError(null);
+
+      Promise.all([
+        fetchKasMeetingsFromServer(),
+        fetchKasPaymentsFromServer(),
+        fetchKasExpensesFromServer(),
+      ])
+        .then(([mtgs, pays, exps]) => {
+          setKasMeetings(mtgs);
+          setKasPayments(pays);
+          setKasExpenses(exps);
+          setKasSyncError(null);
+        })
+        .catch((err) => {
+          console.warn('Firestore kas initial fetch note:', err);
+          setKasSyncError(
+            'Gagal memuat data kas dari Cloud Firestore. Pastikan Anda login menggunakan Akun Google Pembina.'
+          );
+        })
+        .finally(() => {
+          setIsLoadingKas(false);
+        });
+
+      const handleKasSubError = () => {
+        setKasSyncError(
+          'Akses database kas memerlukan sesi Login Google Pembina yang aktif.'
+        );
+      };
+
+      unsubKasMeetings = subscribeToKasMeetings((list) => {
+        setKasMeetings(list);
+        setKasSyncError(null);
+      }, handleKasSubError);
+
+      unsubKasPayments = subscribeToKasPayments((list) => {
+        setKasPayments(list);
+      }, handleKasSubError);
+
+      unsubKasExpenses = subscribeToKasExpenses((list) => {
+        setKasExpenses(list);
+      }, handleKasSubError);
+    } else {
+      setKasMeetings([]);
+      setKasPayments([]);
+      setKasExpenses([]);
+      setIsLoadingKas(false);
+      setKasSyncError(null);
     }
 
     return () => {
       unsubWaConfig();
       unsubStaffRoles();
+      unsubKasMeetings();
+      unsubKasPayments();
+      unsubKasExpenses();
     };
   }, [admin.isAuthenticated, admin.role, admin.authProvider]);
 
@@ -619,7 +703,11 @@ export default function App() {
       email: '',
       avatar: '',
     });
-    if (activeTab === 'absensi' || activeTab === 'kartu' || activeTab === 'anggota') {
+    setKasMeetings([]);
+    setKasPayments([]);
+    setKasExpenses([]);
+    setKasSyncError(null);
+    if (activeTab === 'absensi' || activeTab === 'kartu' || activeTab === 'anggota' || activeTab === 'kas') {
       setActiveTab('beranda');
     }
   };
@@ -875,6 +963,72 @@ export default function App() {
   const handleDeleteStaffRole = async (email: string) => {
     await deleteStaffRoleFromFirestore(email);
     setStaffRoles((prev) => prev.filter((r) => r.email.toLowerCase() !== email.toLowerCase()));
+  };
+
+  // Weekly Kas Mingguan Handlers (Strictly Guru Pembina Only)
+  const handleRefreshKas = async () => {
+    if (!admin.isAuthenticated || admin.role !== 'guru_admin') return;
+    const [mtgs, pays, exps] = await Promise.all([
+      fetchKasMeetingsFromServer(),
+      fetchKasPaymentsFromServer(),
+      fetchKasExpensesFromServer(),
+    ]);
+    setKasMeetings(mtgs);
+    setKasPayments(pays);
+    setKasExpenses(exps);
+    setKasSyncError(null);
+  };
+
+  const handleSaveKasMeeting = async (meeting: KasMeeting) => {
+    const saved = await saveKasMeetingToFirestore(meeting);
+    setKasMeetings((prev) => {
+      const exists = prev.some((m) => m.id === saved.id);
+      const next = exists ? prev.map((m) => (m.id === saved.id ? saved : m)) : [saved, ...prev];
+      return [...next].sort((a, b) => {
+        const d = (b.date || '').localeCompare(a.date || '');
+        return d !== 0 ? d : (b.weekNumber || 0) - (a.weekNumber || 0);
+      });
+    });
+  };
+
+  const handleDeleteKasMeeting = async (meetingId: string) => {
+    const relatedIds = kasPayments.filter((p) => p.meetingId === meetingId).map((p) => p.id);
+    await deleteKasMeetingWithPaymentsFromFirestore(meetingId, relatedIds);
+    setKasMeetings((prev) => prev.filter((m) => m.id !== meetingId));
+    setKasPayments((prev) => prev.filter((p) => p.meetingId !== meetingId));
+  };
+
+  const handleSaveKasPayment = async (payment: KasPayment) => {
+    const saved = await saveKasPaymentToFirestore(payment);
+    setKasPayments((prev) => {
+      const exists = prev.some((p) => p.id === saved.id);
+      return exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [...prev, saved];
+    });
+  };
+
+  const handleBatchSaveKasPayments = async (paymentsList: KasPayment[]) => {
+    const savedList = await batchSaveKasPaymentsToFirestore(paymentsList);
+    setKasPayments((prev) => {
+      const map = new Map(prev.map((p) => [p.id, p]));
+      for (const s of savedList) {
+        map.set(s.id, s);
+      }
+      return Array.from(map.values());
+    });
+  };
+
+  const handleSaveKasExpense = async (expense: KasExpense) => {
+    const saved = await saveKasExpenseToFirestore(expense);
+    setKasExpenses((prev) => {
+      const exists = prev.some((e) => e.id === saved.id);
+      const next = exists ? prev.map((e) => (e.id === saved.id ? saved : e)) : [saved, ...prev];
+      return [...next].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    });
+  };
+
+  const handleDeleteKasExpense = async (expenseId: string) => {
+    await deleteKasExpenseFromFirestore(expenseId);
+    setKasExpenses((prev) => prev.filter((e) => e.id !== expenseId));
   };
 
   useEffect(() => {
@@ -1334,6 +1488,27 @@ export default function App() {
             onNavigateToCardStudio={() => {
               setActiveTab('kartu');
             }}
+          />
+        )}
+
+        {/* UANG KAS MINGGUAN (STRICTLY PRIVATE: GURU PEMBINA ONLY, INVISIBLE TO PUBLIC) */}
+        {activeTab === 'kas' && admin.isAuthenticated && admin.role === 'guru_admin' && (
+          <UangKasSection
+            admin={admin}
+            students={students}
+            attendanceRecords={attendanceRecords}
+            meetings={kasMeetings}
+            payments={kasPayments}
+            expenses={kasExpenses}
+            isLoading={isLoadingKas}
+            syncError={kasSyncError}
+            onSaveMeeting={handleSaveKasMeeting}
+            onDeleteMeeting={handleDeleteKasMeeting}
+            onSavePayment={handleSaveKasPayment}
+            onBatchSavePayments={handleBatchSaveKasPayments}
+            onSaveExpense={handleSaveKasExpense}
+            onDeleteExpense={handleDeleteKasExpense}
+            onRefresh={handleRefreshKas}
           />
         )}
 

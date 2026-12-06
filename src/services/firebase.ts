@@ -46,6 +46,9 @@ import {
   LabAnnouncement,
   StaffRoleEntry,
   ActivityPost,
+  KasMeeting,
+  KasPayment,
+  KasExpense,
 } from '../types';
 import { WhatsAppGatewayConfig } from '../utils/whatsapp';
 import { 
@@ -1436,6 +1439,309 @@ export function subscribeToActivityPosts(
     return () => {};
   }
 }
+
+// ==========================================
+// 15. UANG KAS MINGGUAN (KHUSUS GURU PEMBINA)
+// ==========================================
+function sortKasMeetings(list: KasMeeting[]): KasMeeting[] {
+  return [...list].sort((a, b) => {
+    const dateDiff = (b.date || '').localeCompare(a.date || '');
+    if (dateDiff !== 0) return dateDiff;
+    return (b.weekNumber || 0) - (a.weekNumber || 0);
+  });
+}
+
+function sortKasExpenses(list: KasExpense[]): KasExpense[] {
+  return [...list].sort((a, b) => {
+    const dateDiff = (b.date || '').localeCompare(a.date || '');
+    if (dateDiff !== 0) return dateDiff;
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+}
+
+export async function fetchKasMeetingsFromServer(): Promise<KasMeeting[]> {
+  try {
+    const snap = await withTimeout(
+      getDocsFromServer(collection(db, 'kas_meetings')),
+      12000,
+      'Waktu sinkronisasi data pertemuan kas habis.'
+    );
+    return sortKasMeetings(snap.docs.map((d) => d.data() as KasMeeting));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'kas_meetings');
+  }
+}
+
+export async function saveKasMeetingToFirestore(meeting: KasMeeting): Promise<KasMeeting> {
+  const cleanId = meeting.id.trim().replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128);
+  const payload = sanitizeForFirestore({
+    id: cleanId,
+    weekNumber: Math.max(1, Math.min(500, Math.round(Number(meeting.weekNumber) || 1))),
+    date: meeting.date.trim().slice(0, 20),
+    title: meeting.title.trim().slice(0, 180),
+    nominal: Math.max(0, Math.min(10000000, Math.round(Number(meeting.nominal) || 0))),
+    notes: meeting.notes ? meeting.notes.trim().slice(0, 500) : undefined,
+    createdBy: (meeting.createdBy || '').trim().slice(0, 120) || 'Guru Pembina',
+    createdAt: (meeting.createdAt || new Date().toISOString()).trim().slice(0, 64),
+    updatedAt: new Date().toISOString(),
+  });
+
+  const docRef = doc(db, 'kas_meetings', cleanId);
+  try {
+    await withTimeout(
+      setDoc(docRef, payload),
+      15000,
+      'Gagal menyimpan pertemuan kas ke Cloud Firestore (timeout).'
+    );
+    return payload as KasMeeting;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `kas_meetings/${cleanId}`);
+  }
+}
+
+export async function deleteKasMeetingWithPaymentsFromFirestore(
+  meetingId: string,
+  relatedPaymentIds: string[]
+): Promise<void> {
+  try {
+    const chunkSize = 400;
+    for (let i = 0; i < relatedPaymentIds.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const chunk = relatedPaymentIds.slice(i, i + chunkSize);
+      for (const pid of chunk) {
+        batch.delete(doc(db, 'kas_payments', pid));
+      }
+      await withTimeout(
+        batch.commit(),
+        15000,
+        'Gagal menghapus rincian pembayaran pertemuan kas (timeout).'
+      );
+    }
+    await withTimeout(
+      deleteDoc(doc(db, 'kas_meetings', meetingId)),
+      15000,
+      'Gagal menghapus pertemuan kas di Cloud Firestore (timeout).'
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `kas_meetings/${meetingId}`);
+  }
+}
+
+export function subscribeToKasMeetings(
+  callback: (list: KasMeeting[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  try {
+    return onSnapshot(
+      collection(db, 'kas_meetings'),
+      (snap) => {
+        if (!snap.metadata.fromCache || !snap.empty) {
+          callback(sortKasMeetings(snap.docs.map((d) => d.data() as KasMeeting)));
+        }
+      },
+      (err) => {
+        console.warn('[Firestore] Kas meetings subscription error:', err);
+        onError?.(err);
+      }
+    );
+  } catch (err) {
+    onError?.(err);
+    return () => {};
+  }
+}
+
+export async function fetchKasPaymentsFromServer(): Promise<KasPayment[]> {
+  try {
+    const snap = await withTimeout(
+      getDocsFromServer(collection(db, 'kas_payments')),
+      12000,
+      'Waktu sinkronisasi pembayaran kas habis.'
+    );
+    return snap.docs.map((d) => d.data() as KasPayment);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'kas_payments');
+  }
+}
+
+export async function saveKasPaymentToFirestore(payment: KasPayment): Promise<KasPayment> {
+  const cleanMeetingId = payment.meetingId.trim().replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 60);
+  const cleanStudentId = payment.studentId.trim().replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 60);
+  const cleanId = (payment.id || `${cleanMeetingId}__${cleanStudentId}`)
+    .trim()
+    .replace(/[^a-zA-Z0-9_\-]/g, '-')
+    .slice(0, 128);
+
+  const payload = sanitizeForFirestore({
+    id: cleanId,
+    meetingId: cleanMeetingId,
+    studentId: cleanStudentId,
+    studentName: payment.studentName.trim().slice(0, 160),
+    studentClass: (payment.studentClass || '').trim().slice(0, 80),
+    division: (payment.division || '').trim().slice(0, 80),
+    status: payment.status,
+    amount: Math.max(0, Math.min(10000000, Math.round(Number(payment.amount) || 0))),
+    paidAt: payment.status === 'Lunas' ? (payment.paidAt || new Date().toISOString()).slice(0, 64) : undefined,
+    notes: payment.notes ? payment.notes.trim().slice(0, 300) : undefined,
+    recordedBy: (payment.recordedBy || '').trim().slice(0, 120) || 'Guru Pembina',
+    updatedAt: new Date().toISOString(),
+  });
+
+  try {
+    await withTimeout(
+      setDoc(doc(db, 'kas_payments', cleanId), payload),
+      15000,
+      'Gagal menyimpan status kas siswa ke Cloud Firestore (timeout).'
+    );
+    return payload as KasPayment;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `kas_payments/${cleanId}`);
+  }
+}
+
+export async function batchSaveKasPaymentsToFirestore(payments: KasPayment[]): Promise<KasPayment[]> {
+  if (payments.length === 0) return [];
+  const saved: KasPayment[] = [];
+  const now = new Date().toISOString();
+  const chunkSize = 400;
+
+  try {
+    for (let i = 0; i < payments.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const chunk = payments.slice(i, i + chunkSize);
+      for (const payment of chunk) {
+        const cleanMeetingId = payment.meetingId.trim().replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 60);
+        const cleanStudentId = payment.studentId.trim().replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 60);
+        const cleanId = (payment.id || `${cleanMeetingId}__${cleanStudentId}`)
+          .trim()
+          .replace(/[^a-zA-Z0-9_\-]/g, '-')
+          .slice(0, 128);
+
+        const payload = sanitizeForFirestore({
+          id: cleanId,
+          meetingId: cleanMeetingId,
+          studentId: cleanStudentId,
+          studentName: payment.studentName.trim().slice(0, 160),
+          studentClass: (payment.studentClass || '').trim().slice(0, 80),
+          division: (payment.division || '').trim().slice(0, 80),
+          status: payment.status,
+          amount: Math.max(0, Math.min(10000000, Math.round(Number(payment.amount) || 0))),
+          paidAt: payment.status === 'Lunas' ? (payment.paidAt || now).slice(0, 64) : undefined,
+          notes: payment.notes ? payment.notes.trim().slice(0, 300) : undefined,
+          recordedBy: (payment.recordedBy || '').trim().slice(0, 120) || 'Guru Pembina',
+          updatedAt: now,
+        });
+        batch.set(doc(db, 'kas_payments', cleanId), payload);
+        saved.push(payload as KasPayment);
+      }
+      await withTimeout(
+        batch.commit(),
+        15000,
+        'Gagal menyimpan pembayaran massal ke Cloud Firestore (timeout).'
+      );
+    }
+    return saved;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'kas_payments/batch');
+  }
+}
+
+export function subscribeToKasPayments(
+  callback: (list: KasPayment[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  try {
+    return onSnapshot(
+      collection(db, 'kas_payments'),
+      (snap) => {
+        if (!snap.metadata.fromCache || !snap.empty) {
+          callback(snap.docs.map((d) => d.data() as KasPayment));
+        }
+      },
+      (err) => {
+        console.warn('[Firestore] Kas payments subscription error:', err);
+        onError?.(err);
+      }
+    );
+  } catch (err) {
+    onError?.(err);
+    return () => {};
+  }
+}
+
+export async function fetchKasExpensesFromServer(): Promise<KasExpense[]> {
+  try {
+    const snap = await withTimeout(
+      getDocsFromServer(collection(db, 'kas_expenses')),
+      12000,
+      'Waktu sinkronisasi pengeluaran kas habis.'
+    );
+    return sortKasExpenses(snap.docs.map((d) => d.data() as KasExpense));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'kas_expenses');
+  }
+}
+
+export async function saveKasExpenseToFirestore(expense: KasExpense): Promise<KasExpense> {
+  const cleanId = expense.id.trim().replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128);
+  const payload = sanitizeForFirestore({
+    id: cleanId,
+    date: expense.date.trim().slice(0, 20),
+    title: expense.title.trim().slice(0, 180),
+    category: expense.category,
+    amount: Math.max(1, Math.min(100000000, Math.round(Number(expense.amount) || 1))),
+    notes: expense.notes ? expense.notes.trim().slice(0, 500) : undefined,
+    recordedBy: (expense.recordedBy || '').trim().slice(0, 120) || 'Guru Pembina',
+    createdAt: (expense.createdAt || new Date().toISOString()).trim().slice(0, 64),
+    updatedAt: new Date().toISOString(),
+  });
+
+  try {
+    await withTimeout(
+      setDoc(doc(db, 'kas_expenses', cleanId), payload),
+      15000,
+      'Gagal menyimpan pengeluaran kas ke Cloud Firestore (timeout).'
+    );
+    return payload as KasExpense;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `kas_expenses/${cleanId}`);
+  }
+}
+
+export async function deleteKasExpenseFromFirestore(id: string): Promise<void> {
+  try {
+    await withTimeout(
+      deleteDoc(doc(db, 'kas_expenses', id)),
+      15000,
+      'Gagal menghapus catatan pengeluaran kas di Cloud Firestore (timeout).'
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `kas_expenses/${id}`);
+  }
+}
+
+export function subscribeToKasExpenses(
+  callback: (list: KasExpense[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  try {
+    return onSnapshot(
+      collection(db, 'kas_expenses'),
+      (snap) => {
+        if (!snap.metadata.fromCache || !snap.empty) {
+          callback(sortKasExpenses(snap.docs.map((d) => d.data() as KasExpense)));
+        }
+      },
+      (err) => {
+        console.warn('[Firestore] Kas expenses subscription error:', err);
+        onError?.(err);
+      }
+    );
+  } catch (err) {
+    onError?.(err);
+    return () => {};
+  }
+}
+
 
 
 
