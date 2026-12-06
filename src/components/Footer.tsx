@@ -1,8 +1,10 @@
 import React from 'react';
-import { ShieldCheck, Mail, MapPin, Phone, Github, Terminal, Radio } from 'lucide-react';
+import { ShieldCheck, Mail, MapPin, Phone, Radio } from 'lucide-react';
+import { AdminUser } from '../types';
 import itclubLogo from '../assets/images/itclub_logo_icon_1796099152261.jpg';
 
 interface FooterProps {
+  admin?: AdminUser;
   setActiveTab: (tab: string) => void;
   onOpenAdminModal: () => void;
   onOpenJoinModal: () => void;
@@ -11,12 +13,18 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = ({
+  admin,
   setActiveTab,
   onOpenAdminModal,
   onOpenJoinModal,
   coachEmail,
   coachPhone,
 }) => {
+  const isStaff = Boolean(
+    admin?.isAuthenticated && (admin.role === 'guru_admin' || admin.role === 'pengurus')
+  );
+  const isGuruPembina = Boolean(admin?.isAuthenticated && admin.role === 'guru_admin');
+
   return (
     <footer className="border-t border-cyan-900/40 bg-[#060911] text-slate-400 text-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -112,30 +120,44 @@ export const Footer: React.FC<FooterProps> = ({
               Layanan Khusus
             </h4>
             <ul className="space-y-2">
-              <li>
-                <button
-                  onClick={() => setActiveTab('absensi')}
-                  className="hover:text-cyan-300 transition-colors flex items-center gap-1.5"
-                >
-                  <span>Absensi RFID &amp; QR</span>
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => setActiveTab('kartu')}
-                  className="hover:text-cyan-300 transition-colors"
-                >
-                  Cetak Kartu Siswa
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => setActiveTab('anggota')}
-                  className="hover:text-cyan-300 transition-colors flex items-center gap-1.5"
-                >
-                  <span>Data Anggota (Guru)</span>
-                </button>
-              </li>
+              {isStaff && (
+                <>
+                  <li>
+                    <button
+                      onClick={() => setActiveTab('absensi')}
+                      className="hover:text-cyan-300 transition-colors flex items-center gap-1.5"
+                    >
+                      <span>Absensi RFID &amp; QR</span>
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      onClick={() => setActiveTab('kartu')}
+                      className="hover:text-cyan-300 transition-colors"
+                    >
+                      Cetak Kartu Siswa
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      onClick={() => setActiveTab('anggota')}
+                      className="hover:text-cyan-300 transition-colors flex items-center gap-1.5"
+                    >
+                      <span>Data Anggota</span>
+                    </button>
+                  </li>
+                </>
+              )}
+              {isGuruPembina && (
+                <li>
+                  <button
+                    onClick={() => setActiveTab('kas')}
+                    className="hover:text-emerald-300 transition-colors flex items-center gap-1.5"
+                  >
+                    <span>Uang Kas Mingguan</span>
+                  </button>
+                </li>
+              )}
               <li>
                 <button
                   onClick={onOpenAdminModal}

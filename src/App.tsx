@@ -1048,7 +1048,18 @@ export default function App() {
     setIsDarkMode((prev) => !prev);
   };
 
+  const isStaffAuthorized =
+    admin.isAuthenticated && (admin.role === 'guru_admin' || admin.role === 'pengurus');
+  const isPembinaAuthorized = admin.isAuthenticated && admin.role === 'guru_admin';
+
   const handleNavigateTab = (tab: string) => {
+    if ((tab === 'absensi' || tab === 'kartu' || tab === 'anggota') && !isStaffAuthorized) {
+      setAdminModalOpen(true);
+      return;
+    }
+    if (tab === 'kas' && !isPembinaAuthorized) {
+      return;
+    }
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (tab === 'beranda' || tab === 'kegiatan') {
@@ -1452,8 +1463,8 @@ export default function App() {
           />
         )}
 
-        {/* ABSENSI QR & RFID (PROTECTED FOR GURU) */}
-        {activeTab === 'absensi' && (
+        {/* ABSENSI QR & RFID (HIDDEN FROM PUBLIC — GURU PEMBINA & PENGURUS ONLY) */}
+        {activeTab === 'absensi' && isStaffAuthorized && (
           <AbsensiSection
             admin={admin}
             students={students}
@@ -1464,8 +1475,8 @@ export default function App() {
           />
         )}
 
-        {/* CETAK KARTU ANGGOTA (PROTECTED FOR GURU) */}
-        {activeTab === 'kartu' && (
+        {/* CETAK KARTU ANGGOTA (HIDDEN FROM PUBLIC — GURU PEMBINA & PENGURUS ONLY) */}
+        {activeTab === 'kartu' && isStaffAuthorized && (
           <CardStudioSection
             admin={admin}
             students={students}
@@ -1476,8 +1487,8 @@ export default function App() {
           />
         )}
 
-        {/* DATA ANGGOTA (PROTECTED FOR GURU) */}
-        {activeTab === 'anggota' && (
+        {/* DATA ANGGOTA (HIDDEN FROM PUBLIC — GURU PEMBINA & PENGURUS ONLY) */}
+        {activeTab === 'anggota' && isStaffAuthorized && (
           <DataAnggotaSection
             admin={admin}
             students={students}
@@ -1492,7 +1503,7 @@ export default function App() {
         )}
 
         {/* UANG KAS MINGGUAN (STRICTLY PRIVATE: GURU PEMBINA ONLY, INVISIBLE TO PUBLIC) */}
-        {activeTab === 'kas' && admin.isAuthenticated && admin.role === 'guru_admin' && (
+        {activeTab === 'kas' && isPembinaAuthorized && (
           <UangKasSection
             admin={admin}
             students={students}
@@ -1516,6 +1527,7 @@ export default function App() {
 
       {/* Footer */}
       <Footer
+        admin={admin}
         setActiveTab={handleNavigateTab}
         onOpenAdminModal={() => setAdminModalOpen(true)}
         onOpenJoinModal={() => setJoinModalOpen(true)}

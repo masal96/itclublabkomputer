@@ -99,26 +99,32 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
+  const isStaff =
+    admin.isAuthenticated && (admin.role === 'guru_admin' || admin.role === 'pengurus');
   const isGuruPembina = admin.isAuthenticated && admin.role === 'guru_admin';
 
   const navItemsAfterKegiatan = [
     { id: 'jadwal', label: 'Jadwal' },
     { id: 'penilaian', label: 'Penilaian' },
-    {
-      id: 'absensi',
-      label: 'Absensi (QR & RFID)',
-      isProtected: true,
-    },
-    {
-      id: 'kartu',
-      label: 'Cetak Kartu',
-      isProtected: true,
-    },
-    {
-      id: 'anggota',
-      label: 'Data Anggota',
-      isProtected: true,
-    },
+    ...(isStaff
+      ? [
+          {
+            id: 'absensi',
+            label: 'Absensi (QR & RFID)',
+            isProtected: true,
+          },
+          {
+            id: 'kartu',
+            label: 'Cetak Kartu',
+            isProtected: true,
+          },
+          {
+            id: 'anggota',
+            label: 'Data Anggota',
+            isProtected: true,
+          },
+        ]
+      : []),
     ...(isGuruPembina
       ? [
           {
