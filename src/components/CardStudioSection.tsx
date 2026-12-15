@@ -47,9 +47,9 @@ import { compressImageFile } from '../utils/imageCompression';
 interface CardStudioSectionProps {
   admin: AdminUser;
   students: Student[];
-  onAddStudent: (newStudent: Student) => void;
-  onUpdateStudent?: (updatedStudent: Student) => void;
-  onDeleteStudent?: (studentId: string) => void;
+  onAddStudent: (newStudent: Student) => Promise<void> | void;
+  onUpdateStudent?: (updatedStudent: Student) => Promise<void> | void;
+  onDeleteStudent?: (studentId: string) => Promise<void> | void;
   onOpenAdminModal: () => void;
 }
 
@@ -219,9 +219,13 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
       const dataUrl = await compressImageFile(file);
       if (target === 'selected' && selectedStudent) {
         const updated = { ...selectedStudent, avatarUrl: dataUrl };
-        setSelectedStudent(updated);
-        onUpdateStudent?.(updated);
-        showSuccessToast(`Foto profil ${selectedStudent.name} berhasil diperbarui.`);
+        try {
+          await onUpdateStudent?.(updated);
+          setSelectedStudent(updated);
+          showSuccessToast(`Foto profil ${selectedStudent.name} berhasil diperbarui.`);
+        } catch {
+          showErrorMessage('Gagal menyimpan foto profil siswa ke Cloud Firestore.');
+        }
       } else if (target === 'edit') {
         setEditAvatarUrl(dataUrl);
       } else if (target === 'pembina') {
@@ -357,7 +361,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
   };
 
   // Save Card Edits
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editName || !editNisn || !editStudentId) return;
 
@@ -371,7 +375,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
       class: editClass.trim(),
       division: editDivision,
       rfidUid: editRfidUid.trim() || existingStudent.rfidUid,
-      qrCodeData: `ITCLUB:${editNisn.trim()}:${editName.trim()}:${editClass.trim()}`,
+      qrCodeData: `ITCLUB:${editNisn.trim()}:${editName.trim()}:${editClass.trim()}`.slice(0, 300),
       avatarUrl: editAvatarUrl || existingStudent.avatarUrl,
       status: editStatus,
       position: editPosition.trim() || undefined,
@@ -379,13 +383,17 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
       parentPhone: editParentPhone.trim() || undefined,
     };
 
-    onUpdateStudent?.(updated);
-    if (selectedStudent?.id === updated.id) {
-      setSelectedStudent(updated);
+    try {
+      await onUpdateStudent?.(updated);
+      if (selectedStudent?.id === updated.id) {
+        setSelectedStudent(updated);
+      }
+      setShowEditCardModal(false);
+      setDownloadSuccess(`Data kartu anggota ${updated.name} berhasil diperbarui.`);
+      setTimeout(() => setDownloadSuccess(null), 3500);
+    } catch {
+      showErrorMessage(`Gagal memperbarui data kartu ${updated.name} di Cloud Firestore.`);
     }
-    setShowEditCardModal(false);
-    setDownloadSuccess(`Data kartu anggota ${updated.name} berhasil diperbarui.`);
-    setTimeout(() => setDownloadSuccess(null), 3500);
   };
 
   // Open Delete Confirmation Modal
@@ -399,24 +407,28 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
   };
 
   // Execute Delete
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!studentToDelete) return;
     const deletedName = studentToDelete.name;
     const deletedId = studentToDelete.id;
 
-    onDeleteStudent?.(deletedId);
-    setShowDeleteConfirmModal(false);
+    try {
+      await onDeleteStudent?.(deletedId);
+      setShowDeleteConfirmModal(false);
 
-    const remaining = students.filter((s) => s.id !== deletedId);
-    if (remaining.length > 0) {
-      setSelectedStudent(remaining[0]);
-    } else {
-      setSelectedStudent(null as unknown as Student);
+      const remaining = students.filter((s) => s.id !== deletedId);
+      if (remaining.length > 0) {
+        setSelectedStudent(remaining[0]);
+      } else {
+        setSelectedStudent(null as unknown as Student);
+      }
+
+      setStudentToDelete(null);
+      setDownloadSuccess(`Kartu anggota ${deletedName} berhasil dihapus.`);
+      setTimeout(() => setDownloadSuccess(null), 3500);
+    } catch {
+      showErrorMessage(`Gagal menghapus kartu anggota ${deletedName} dari Cloud Firestore.`);
     }
-
-    setStudentToDelete(null);
-    setDownloadSuccess(`Kartu anggota ${deletedName} berhasil dihapus.`);
-    setTimeout(() => setDownloadSuccess(null), 3500);
   };
 
   // Generate QR Code when selected student changes
@@ -495,11 +507,12 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
     }
   };
 
-  const handleCreateStudent = (e: React.FormEvent) => {
+  const handleCreateStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName || !newNisn) return;
 
     const randomUid = `${Math.floor(1000 + Math.random() * 9000).toString(16).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}-${(students.length + 1).toString().padStart(2, '0')}`;
+    const localEmailPrefix = newName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 120) || newNisn.trim();
     const newStudent: Student = {
       id: `std-${Date.now()}`,
       nisn: newNisn.trim(),
@@ -507,9 +520,9 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
       class: newClass.trim(),
       division: newDivision,
       rfidUid: newRfidUid.trim() || randomUid,
-      qrCodeData: `ITCLUB:${newNisn.trim()}:${newName.trim()}:${newClass.trim()}`,
+      qrCodeData: `ITCLUB:${newNisn.trim()}:${newName.trim()}:${newClass.trim()}`.slice(0, 300),
       avatarUrl: newAvatarUrl || `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80`,
-      email: `${newName.toLowerCase().replace(/\s+/g, '.')}@student.sch.id`,
+      email: `${localEmailPrefix}@student.sch.id`.slice(0, 160),
       phone: newParentPhone.trim() || '',
       parentName: newParentName.trim() || undefined,
       parentPhone: newParentPhone.trim() || undefined,
@@ -517,14 +530,19 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
       status: 'Aktif',
     };
 
-    onAddStudent(newStudent);
-    setSelectedStudent(newStudent);
-    setShowNewCardModal(false);
-    setNewName('');
-    setNewNisn('');
-    setNewRfidUid('');
-    setNewParentName('');
-    setNewParentPhone('');
+    try {
+      await onAddStudent(newStudent);
+      setSelectedStudent(newStudent);
+      setShowNewCardModal(false);
+      setNewName('');
+      setNewNisn('');
+      setNewRfidUid('');
+      setNewParentName('');
+      setNewParentPhone('');
+      showSuccessToast(`Kartu anggota baru ${newStudent.name} berhasil diterbitkan.`);
+    } catch {
+      showErrorMessage('Gagal menyimpan kartu anggota baru ke Cloud Firestore.');
+    }
   };
 
   return (
@@ -1498,7 +1516,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
                     ? `Mencetak Kartu Khusus Pembina: ${pembinaProfile.name}`
                     : printLayout === 'batch_all' 
                     ? `Mencetak seluruh anggota (${students.length} Siswa)` 
-                    : `Mencetak Kartu Siswa: ${selectedStudent.name}`}
+                    : `Mencetak Kartu Siswa: ${selectedStudent?.name || '-'}`}
                 </p>
               </div>
 
@@ -1657,7 +1675,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
               )}
 
               {/* LAYOUT: SINGLE STUDENT BOTH SIDES (FRONT + BACK) */}
-              {cardMode === 'siswa' && printLayout === 'both' && (
+              {cardMode === 'siswa' && printLayout === 'both' && selectedStudent && (
                 <div>
                   <div className="text-center mb-4 text-xs font-mono text-slate-500 uppercase tracking-widest no-print">
                     ✂ Garis Potong Standard ID Card CR80 (85.6mm × 53.98mm)

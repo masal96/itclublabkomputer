@@ -638,6 +638,25 @@ export default function App() {
   // Sync Firebase Google Auth session (supports reload persistence & redirect fallback)
   useEffect(() => {
     let active = true;
+    let redirectChecked = false;
+    let latestAuthUser: { email?: string | null; displayName?: string | null; photoURL?: string | null } | null = null;
+
+    const clearExpiredGoogleSession = () => {
+      if (!active) return;
+      setAdmin((prev) => {
+        if (!prev.isAuthenticated || prev.authProvider !== 'google') {
+          return prev;
+        }
+        return {
+          isAuthenticated: false,
+          name: '',
+          nip: '',
+          role: 'guru_admin',
+          email: '',
+          avatar: '',
+        };
+      });
+    };
 
     const applyFirebaseUser = async (fbUser: { email?: string | null; displayName?: string | null; photoURL?: string | null } | null) => {
       if (!active || !fbUser?.email) return;
@@ -646,6 +665,7 @@ export default function App() {
       if (!active) return;
       if (!roleEntry) {
         await signOutFirebase();
+        clearExpiredGoogleSession();
         return;
       }
       const isPembina = roleEntry.role === 'guru_admin';
@@ -667,15 +687,25 @@ export default function App() {
 
     consumeGoogleRedirectResult()
       .then((redirectUser) => {
+        redirectChecked = true;
         if (redirectUser) {
+          latestAuthUser = redirectUser;
           applyFirebaseUser(redirectUser).catch(console.warn);
+        } else if (!latestAuthUser) {
+          clearExpiredGoogleSession();
         }
       })
-      .catch(console.warn);
+      .catch((err) => {
+        redirectChecked = true;
+        console.warn(err);
+      });
 
     const unsubAuth = subscribeToFirebaseAuth((fbUser) => {
+      latestAuthUser = fbUser;
       if (fbUser) {
         applyFirebaseUser(fbUser).catch(console.warn);
+      } else if (redirectChecked) {
+        clearExpiredGoogleSession();
       }
     });
 
@@ -716,9 +746,10 @@ export default function App() {
     setAttendanceRecords((prev) => [record, ...prev]);
     try {
       await addAttendanceRecord(record);
-      console.log('Attendance successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Note saving to Cloud Firestore:', err);
+      setAttendanceRecords((prev) => prev.filter((r) => r.id !== record.id));
+      console.error('Failed saving attendance to Cloud Firestore:', err);
+      throw err;
     }
   };
 
@@ -726,29 +757,36 @@ export default function App() {
     setStudents((prev) => [newStudent, ...prev]);
     try {
       await saveStudentToFirestore(newStudent);
-      console.log('Student successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error saving student to Firestore:', err);
+      setStudents((prev) => prev.filter((s) => s.id !== newStudent.id));
+      console.error('Error saving student to Firestore:', err);
+      throw err;
     }
   };
 
   const handleUpdateStudent = async (updatedStudent: Student) => {
+    const previous = students.find((s) => s.id === updatedStudent.id);
     setStudents((prev) => prev.map((s) => (s.id === updatedStudent.id ? updatedStudent : s)));
     try {
       await saveStudentToFirestore(updatedStudent);
-      console.log('Updated student successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error updating student to Firestore:', err);
+      if (previous) {
+        setStudents((prev) => prev.map((s) => (s.id === previous.id ? previous : s)));
+      }
+      console.error('Error updating student to Firestore:', err);
+      throw err;
     }
   };
 
   const handleDeleteStudent = async (id: string) => {
+    const snapshot = students;
     setStudents((prev) => prev.filter((s) => s.id !== id));
     try {
       await deleteStudentFromFirestore(id);
-      console.log('Deleted student from Cloud Firestore');
     } catch (err) {
-      console.warn('Error deleting student from Firestore:', err);
+      setStudents(snapshot);
+      console.error('Error deleting student from Firestore:', err);
+      throw err;
     }
   };
 
@@ -766,29 +804,36 @@ export default function App() {
     setScheduleList((prev) => [item, ...prev]);
     try {
       await saveScheduleToFirestore(item);
-      console.log('Schedule successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error saving schedule to Firestore:', err);
+      setScheduleList((prev) => prev.filter((s) => s.id !== item.id));
+      console.error('Error saving schedule to Firestore:', err);
+      throw err;
     }
   };
 
   const handleUpdateSchedule = async (updated: ScheduleItem) => {
+    const previous = scheduleList.find((s) => s.id === updated.id);
     setScheduleList((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
     try {
       await saveScheduleToFirestore(updated);
-      console.log('Updated schedule successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error updating schedule to Firestore:', err);
+      if (previous) {
+        setScheduleList((prev) => prev.map((s) => (s.id === previous.id ? previous : s)));
+      }
+      console.error('Error updating schedule to Firestore:', err);
+      throw err;
     }
   };
 
   const handleDeleteSchedule = async (id: string) => {
+    const snapshot = scheduleList;
     setScheduleList((prev) => prev.filter((s) => s.id !== id));
     try {
       await deleteScheduleFromFirestore(id);
-      console.log('Deleted schedule from Cloud Firestore');
     } catch (err) {
-      console.warn('Error deleting schedule from Firestore:', err);
+      setScheduleList(snapshot);
+      console.error('Error deleting schedule from Firestore:', err);
+      throw err;
     }
   };
 
@@ -796,29 +841,36 @@ export default function App() {
     setPortfolioList((prev) => [item, ...prev]);
     try {
       await savePortfolioToFirestore(item);
-      console.log('Portfolio successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error saving portfolio to Firestore:', err);
+      setPortfolioList((prev) => prev.filter((p) => p.id !== item.id));
+      console.error('Error saving portfolio to Firestore:', err);
+      throw err;
     }
   };
 
   const handleUpdatePortfolio = async (updated: PortfolioItem) => {
+    const previous = portfolioList.find((p) => p.id === updated.id);
     setPortfolioList((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
     try {
       await savePortfolioToFirestore(updated);
-      console.log('Updated portfolio successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error updating portfolio to Firestore:', err);
+      if (previous) {
+        setPortfolioList((prev) => prev.map((p) => (p.id === previous.id ? previous : p)));
+      }
+      console.error('Error updating portfolio to Firestore:', err);
+      throw err;
     }
   };
 
   const handleDeletePortfolio = async (id: string) => {
+    const snapshot = portfolioList;
     setPortfolioList((prev) => prev.filter((p) => p.id !== id));
     try {
       await deletePortfolioFromFirestore(id);
-      console.log('Deleted portfolio from Cloud Firestore');
     } catch (err) {
-      console.warn('Error deleting portfolio from Firestore:', err);
+      setPortfolioList(snapshot);
+      console.error('Error deleting portfolio from Firestore:', err);
+      throw err;
     }
   };
 
@@ -826,29 +878,36 @@ export default function App() {
     setActivityList((prev) => [item, ...prev]);
     try {
       await saveActivityToFirestore(item);
-      console.log('Activity successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error saving activity to Firestore:', err);
+      setActivityList((prev) => prev.filter((a) => a.id !== item.id));
+      console.error('Error saving activity to Firestore:', err);
+      throw err;
     }
   };
 
   const handleUpdateActivity = async (updated: ActivityEvent) => {
+    const previous = activityList.find((a) => a.id === updated.id);
     setActivityList((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
     try {
       await saveActivityToFirestore(updated);
-      console.log('Updated activity successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error updating activity to Firestore:', err);
+      if (previous) {
+        setActivityList((prev) => prev.map((a) => (a.id === previous.id ? previous : a)));
+      }
+      console.error('Error updating activity to Firestore:', err);
+      throw err;
     }
   };
 
   const handleDeleteActivity = async (id: string) => {
+    const snapshot = activityList;
     setActivityList((prev) => prev.filter((a) => a.id !== id));
     try {
       await deleteActivityFromFirestore(id);
-      console.log('Deleted activity from Cloud Firestore');
     } catch (err) {
-      console.warn('Error deleting activity from Firestore:', err);
+      setActivityList(snapshot);
+      console.error('Error deleting activity from Firestore:', err);
+      throw err;
     }
   };
 
@@ -856,29 +915,36 @@ export default function App() {
     setAssessments((prev) => [item, ...prev]);
     try {
       await saveAssessmentToFirestore(item);
-      console.log('Assessment successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error saving assessment to Firestore:', err);
+      setAssessments((prev) => prev.filter((a) => a.id !== item.id));
+      console.error('Error saving assessment to Firestore:', err);
+      throw err;
     }
   };
 
   const handleUpdateAssessment = async (updated: StudentAssessment) => {
+    const previous = assessments.find((a) => a.id === updated.id);
     setAssessments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
     try {
       await saveAssessmentToFirestore(updated);
-      console.log('Updated assessment successfully synced to Cloud Firestore');
     } catch (err) {
-      console.warn('Error updating assessment to Firestore:', err);
+      if (previous) {
+        setAssessments((prev) => prev.map((a) => (a.id === previous.id ? previous : a)));
+      }
+      console.error('Error updating assessment to Firestore:', err);
+      throw err;
     }
   };
 
   const handleDeleteAssessment = async (id: string) => {
+    const snapshot = assessments;
     setAssessments((prev) => prev.filter((a) => a.id !== id));
     try {
       await deleteAssessmentFromFirestore(id);
-      console.log('Deleted assessment from Cloud Firestore');
     } catch (err) {
-      console.warn('Error deleting assessment from Firestore:', err);
+      setAssessments(snapshot);
+      console.error('Error deleting assessment from Firestore:', err);
+      throw err;
     }
   };
 
@@ -1551,9 +1617,7 @@ export default function App() {
       <JoinClubModal
         isOpen={joinModalOpen}
         onClose={() => setJoinModalOpen(false)}
-        onStudentRegistered={(newStd) => {
-          handleAddStudent(newStd);
-        }}
+        onStudentRegistered={(newStd) => handleAddStudent(newStd)}
       />
 
       {/* QR E-Sertifikat Verification Modal */}

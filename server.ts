@@ -1042,8 +1042,32 @@ app.use('/api', (req: Request, res: Response) => {
 // ==========================================
 // 4. FRONTEND SERVING (VITE DEV OR DIST PROD)
 // ==========================================
+function resolveListenPort(): number {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--port' && args[i + 1]) {
+      const parsed = Number(args[i + 1]);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.split('=')[1]);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  const envPort = Number(process.env.PORT);
+  const nginxPort = Number(process.env.NGINX_PORT);
+  const defaultAppPort = Number(process.env.DEFAULT_APP_PORT) || 3000;
+  if (Number.isFinite(envPort) && envPort > 0) {
+    if (Number.isFinite(nginxPort) && nginxPort > 0 && envPort === nginxPort) {
+      return defaultAppPort;
+    }
+    return envPort;
+  }
+  return defaultAppPort;
+}
+
 async function startServer() {
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = resolveListenPort();
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {

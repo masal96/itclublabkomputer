@@ -255,6 +255,11 @@ export async function getOrSeedStudents(): Promise<Student[]> {
  * Sanitizes any data payload for Cloud Firestore by removing `undefined` properties
  * and ensuring values conform to Firestore supported types.
  */
+export function normalizeDocId(rawId: string | undefined, prefix: string): string {
+  const cleaned = (rawId || '').trim().replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128);
+  return cleaned || `${prefix}-${Date.now()}`;
+}
+
 export function sanitizeForFirestore<T extends Record<string, any>>(obj: T): Record<string, any> {
   if (obj === null || obj === undefined) return {};
   const cleaned: Record<string, any> = {};
@@ -273,15 +278,33 @@ export function sanitizeForFirestore<T extends Record<string, any>>(obj: T): Rec
 
 export async function saveStudentToFirestore(student: Student): Promise<void> {
   try {
+    const cleanId = normalizeDocId(student.id, 'std');
+    const cleanAvatar = student.avatarUrl ? student.avatarUrl.trim() : undefined;
+    if (cleanAvatar && cleanAvatar.length > 900_000) {
+      throw new Error('Ukuran foto profil terlalu besar untuk Cloud Firestore. Gunakan foto berukuran lebih kecil.');
+    }
+    const cleanStatus: Student['status'] =
+      student.status === 'Alumni' || student.status === 'Pengurus' ? student.status : 'Aktif';
+
     const payload = sanitizeForFirestore({
-      ...student,
-      rfidUid: student.rfidUid ? student.rfidUid.trim() : '',
-      parentName: student.parentName ? student.parentName.trim() : '',
-      parentPhone: student.parentPhone ? student.parentPhone.trim() : '',
-      position: student.position ? student.position.trim() : '',
+      id: cleanId,
+      nisn: (student.nisn || '').trim().slice(0, 60),
+      name: ((student.name || '').trim().slice(0, 160)) || 'Anggota IT Club',
+      class: (student.class || '').trim().slice(0, 80),
+      division: (student.division || '').trim().slice(0, 80),
+      rfidUid: (student.rfidUid || '').trim().slice(0, 80),
+      qrCodeData: (student.qrCodeData || '').trim().slice(0, 300),
+      avatarUrl: cleanAvatar,
+      email: student.email ? student.email.trim().slice(0, 160) : undefined,
+      phone: student.phone ? student.phone.trim().slice(0, 40) : undefined,
+      parentName: student.parentName ? student.parentName.trim().slice(0, 160) : undefined,
+      parentPhone: student.parentPhone ? student.parentPhone.trim().slice(0, 40) : undefined,
+      joinedDate: student.joinedDate ? student.joinedDate.trim().slice(0, 40) : undefined,
+      status: cleanStatus,
+      position: student.position ? student.position.trim().slice(0, 120) : undefined,
     });
-    await setDoc(doc(db, 'students', student.id), payload, { merge: true });
-    console.log('[Firestore] Student saved successfully to server:', student.id, payload);
+    await setDoc(doc(db, 'students', cleanId), payload, { merge: true });
+    console.log('[Firestore] Student saved successfully to server:', cleanId);
   } catch (err) {
     console.error('[Firestore] Failed to save student to server:', err);
     throw err;
@@ -362,9 +385,34 @@ export async function getOrSeedAttendance(): Promise<AttendanceRecord[]> {
 
 export async function addAttendanceRecord(record: AttendanceRecord): Promise<void> {
   try {
-    const recordDoc = doc(db, 'attendance', record.id);
-    await setDoc(recordDoc, sanitizeForFirestore(record));
-    console.log('[Firestore] Successfully saved record to server:', record.id);
+    const cleanId = normalizeDocId(record.id, 'att');
+    const cleanMethod: AttendanceRecord['method'] =
+      record.method === 'QR Code' || record.method === 'Manual' ? record.method : 'RFID';
+    const cleanStatus: AttendanceRecord['status'] =
+      record.status === 'Terlambat' || record.status === 'Izin' ? record.status : 'Hadir';
+    const cleanTapType =
+      record.tapType === 'Masuk' || record.tapType === 'Pulang' ? record.tapType : undefined;
+
+    const payload = sanitizeForFirestore({
+      id: cleanId,
+      timestamp: (record.timestamp || new Date().toISOString()).trim().slice(0, 64),
+      studentId: normalizeDocId(record.studentId, 'std'),
+      studentName: ((record.studentName || '').trim().slice(0, 160)) || 'Anggota IT Club',
+      class: record.class ? record.class.trim().slice(0, 80) : undefined,
+      nisn: record.nisn ? record.nisn.trim().slice(0, 60) : undefined,
+      division: record.division ? record.division.trim().slice(0, 80) : undefined,
+      method: cleanMethod,
+      status: cleanStatus,
+      tapType: cleanTapType,
+      sessionTitle: record.sessionTitle ? record.sessionTitle.trim().slice(0, 200) : undefined,
+      notes: record.notes ? record.notes.trim().slice(0, 500) : undefined,
+      parentPhone: record.parentPhone ? record.parentPhone.trim().slice(0, 40) : undefined,
+      waSent: record.waSent !== undefined ? Boolean(record.waSent) : undefined,
+      isPembina: record.isPembina !== undefined ? Boolean(record.isPembina) : undefined,
+    });
+    const recordDoc = doc(db, 'attendance', cleanId);
+    await setDoc(recordDoc, payload);
+    console.log('[Firestore] Successfully saved record to server:', cleanId);
   } catch (err) {
     console.error('[Firestore] Failed to save attendance record:', err);
     throw err;
@@ -416,11 +464,13 @@ export function subscribeToAttendanceRecords(
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const records: AttendanceRecord[] = [];
-        snapshot.forEach((d) => {
-          records.push(d.data() as AttendanceRecord);
-        });
-        callback(records);
+        if (!snapshot.empty || !snapshot.metadata.fromCache) {
+          const records: AttendanceRecord[] = [];
+          snapshot.forEach((d) => {
+            records.push(d.data() as AttendanceRecord);
+          });
+          callback(records);
+        }
       },
       (error) => console.warn('[Firestore] Attendance onSnapshot error:', error)
     );
@@ -463,8 +513,24 @@ export async function getOrSeedSchedules(): Promise<ScheduleItem[]> {
 
 export async function saveScheduleToFirestore(schedule: ScheduleItem): Promise<void> {
   try {
-    await setDoc(doc(db, 'schedules', schedule.id), sanitizeForFirestore(schedule), { merge: true });
-    console.log('[Firestore] Schedule saved to server:', schedule.id);
+    const cleanId = normalizeDocId(schedule.id, 'sch');
+    const payload = sanitizeForFirestore({
+      id: cleanId,
+      day: ((schedule.day || '').trim().slice(0, 20)) || 'Senin',
+      startTime: (schedule.startTime || '').trim().slice(0, 20),
+      endTime: (schedule.endTime || '').trim().slice(0, 20),
+      title: ((schedule.title || '').trim().slice(0, 180)) || 'Sesi Lab Komputer',
+      category: schedule.category ? schedule.category.trim().slice(0, 60) : undefined,
+      instructor: schedule.instructor ? schedule.instructor.trim().slice(0, 160) : undefined,
+      room: schedule.room ? schedule.room.trim().slice(0, 80) : undefined,
+      capacity:
+        schedule.capacity !== undefined
+          ? Math.max(0, Math.min(500, Math.round(Number(schedule.capacity) || 0)))
+          : undefined,
+      description: schedule.description ? schedule.description.trim().slice(0, 1000) : undefined,
+    });
+    await setDoc(doc(db, 'schedules', cleanId), payload, { merge: true });
+    console.log('[Firestore] Schedule saved to server:', cleanId);
   } catch (err) {
     console.error('[Firestore] Failed to save schedule:', err);
     throw err;
@@ -535,8 +601,34 @@ export async function getOrSeedPortfolios(): Promise<PortfolioItem[]> {
 
 export async function savePortfolioToFirestore(portfolio: PortfolioItem): Promise<void> {
   try {
-    await setDoc(doc(db, 'portfolios', portfolio.id), sanitizeForFirestore(portfolio), { merge: true });
-    console.log('[Firestore] Portfolio saved to server:', portfolio.id);
+    const cleanId = normalizeDocId(portfolio.id, 'port');
+    const cleanImage = portfolio.imageUrl ? portfolio.imageUrl.trim() : undefined;
+    if (cleanImage && cleanImage.length > 900_000) {
+      throw new Error('Ukuran gambar pratinjau portofolio terlalu besar untuk Cloud Firestore.');
+    }
+    const cleanAuthors = Array.isArray(portfolio.studentAuthors)
+      ? portfolio.studentAuthors.map((a) => String(a).trim()).filter(Boolean).slice(0, 15)
+      : [];
+    const cleanTags = Array.isArray(portfolio.techTags)
+      ? portfolio.techTags.map((t) => String(t).trim()).filter(Boolean).slice(0, 20)
+      : undefined;
+
+    const payload = sanitizeForFirestore({
+      id: cleanId,
+      title: ((portfolio.title || '').trim().slice(0, 180)) || 'Karya Siswa IT Club',
+      category: portfolio.category ? portfolio.category.trim().slice(0, 80) : undefined,
+      description: (portfolio.description || '').trim().slice(0, 2000),
+      studentAuthors: cleanAuthors,
+      gradeClass: portfolio.gradeClass ? portfolio.gradeClass.trim().slice(0, 80) : undefined,
+      imageUrl: cleanImage,
+      demoUrl: portfolio.demoUrl ? portfolio.demoUrl.trim().slice(0, 500) : undefined,
+      githubUrl: portfolio.githubUrl ? portfolio.githubUrl.trim().slice(0, 500) : undefined,
+      featured: portfolio.featured !== undefined ? Boolean(portfolio.featured) : undefined,
+      date: portfolio.date ? portfolio.date.trim().slice(0, 60) : undefined,
+      techTags: cleanTags,
+    });
+    await setDoc(doc(db, 'portfolios', cleanId), payload, { merge: true });
+    console.log('[Firestore] Portfolio saved to server:', cleanId);
   } catch (err) {
     console.error('[Firestore] Failed to save portfolio:', err);
     throw err;
@@ -607,8 +699,33 @@ export async function getOrSeedActivities(): Promise<ActivityEvent[]> {
 
 export async function saveActivityToFirestore(activity: ActivityEvent): Promise<void> {
   try {
-    await setDoc(doc(db, 'activities', activity.id), sanitizeForFirestore(activity), { merge: true });
-    console.log('[Firestore] Activity saved to server:', activity.id);
+    const cleanId = normalizeDocId(activity.id, 'act');
+    const cleanStatus: ActivityEvent['status'] =
+      activity.status === 'Sedang Berlangsung' || activity.status === 'Selesai'
+        ? activity.status
+        : 'Mendatang';
+
+    const payload = sanitizeForFirestore({
+      id: cleanId,
+      title: ((activity.title || '').trim().slice(0, 180)) || 'Agenda Kegiatan IT Club',
+      date: activity.date ? activity.date.trim().slice(0, 60) : undefined,
+      time: activity.time ? activity.time.trim().slice(0, 60) : undefined,
+      location: activity.location ? activity.location.trim().slice(0, 160) : undefined,
+      description: (activity.description || '').trim().slice(0, 2000),
+      speaker: activity.speaker ? activity.speaker.trim().slice(0, 160) : undefined,
+      category: activity.category ? activity.category.trim().slice(0, 80) : undefined,
+      status: cleanStatus,
+      registeredCount:
+        activity.registeredCount !== undefined
+          ? Math.max(0, Math.min(10000, Math.round(Number(activity.registeredCount) || 0)))
+          : undefined,
+      maxParticipants:
+        activity.maxParticipants !== undefined
+          ? Math.max(1, Math.min(10000, Math.round(Number(activity.maxParticipants) || 1)))
+          : undefined,
+    });
+    await setDoc(doc(db, 'activities', cleanId), payload, { merge: true });
+    console.log('[Firestore] Activity saved to server:', cleanId);
   } catch (err) {
     console.error('[Firestore] Failed to save activity:', err);
     throw err;
@@ -674,13 +791,20 @@ export async function getWhatsAppConfigFromFirestore(): Promise<WhatsAppGatewayC
 export async function saveWhatsAppConfigToFirestore(config: WhatsAppGatewayConfig): Promise<void> {
   try {
     const docRef = doc(db, 'settings', 'whatsapp');
+    const cleanMode: WhatsAppGatewayConfig['mode'] = config.mode === 'direct' ? 'direct' : 'gateway';
+    const cleanProvider: WhatsAppGatewayConfig['provider'] =
+      config.provider === 'custom' || config.provider === 'demo' ? config.provider : 'fonnte';
     const payload = sanitizeForFirestore({
-      ...config,
       id: 'whatsapp',
+      mode: cleanMode,
+      provider: cleanProvider,
+      apiKey: (config.apiKey || '').trim().slice(0, 300),
+      customEndpoint: (config.customEndpoint || '').trim().slice(0, 500),
+      enabled: Boolean(config.enabled),
       updatedAt: new Date().toISOString(),
     });
     await setDoc(docRef, payload, { merge: true });
-    console.log('[Firestore] WhatsApp gateway configuration synced to cloud server:', payload);
+    console.log('[Firestore] WhatsApp gateway configuration synced to cloud server');
   } catch (err) {
     console.error('[Firestore] Failed to save whatsapp config to server:', err);
     throw err;
@@ -747,12 +871,48 @@ export async function getOrSeedAssessments(): Promise<StudentAssessment[]> {
 
 export async function saveAssessmentToFirestore(assessment: StudentAssessment): Promise<void> {
   try {
+    const cleanId = normalizeDocId(assessment.id, 'asmt');
+    const cleanGrade: StudentAssessment['grade'] =
+      assessment.grade === 'B' || assessment.grade === 'C' || assessment.grade === 'D'
+        ? assessment.grade
+        : 'A';
+    const clampScore = (val: unknown) => Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+
     const payload = sanitizeForFirestore({
-      ...assessment,
-      updatedAt: assessment.updatedAt || new Date().toISOString(),
+      id: cleanId,
+      studentId: normalizeDocId(assessment.studentId, 'std'),
+      studentName: ((assessment.studentName || '').trim().slice(0, 160)) || 'Anggota IT Club',
+      nisn: (assessment.nisn || '').trim().slice(0, 60),
+      class: assessment.class ? assessment.class.trim().slice(0, 80) : undefined,
+      division: assessment.division ? assessment.division.trim().slice(0, 80) : undefined,
+      period: assessment.period ? assessment.period.trim().slice(0, 80) : undefined,
+      assessmentDate: assessment.assessmentDate ? assessment.assessmentDate.trim().slice(0, 40) : undefined,
+      attendanceScore:
+        assessment.attendanceScore !== undefined ? clampScore(assessment.attendanceScore) : undefined,
+      materialScore:
+        assessment.materialScore !== undefined ? clampScore(assessment.materialScore) : undefined,
+      practiceScore:
+        assessment.practiceScore !== undefined ? clampScore(assessment.practiceScore) : undefined,
+      creativityScore:
+        assessment.creativityScore !== undefined ? clampScore(assessment.creativityScore) : undefined,
+      finalScore: clampScore(assessment.finalScore),
+      grade: cleanGrade,
+      predicate: assessment.predicate ? assessment.predicate.trim().slice(0, 80) : undefined,
+      projectTitle: assessment.projectTitle ? assessment.projectTitle.trim().slice(0, 240) : undefined,
+      coachNotes: assessment.coachNotes ? assessment.coachNotes.trim().slice(0, 1500) : undefined,
+      recommendation: assessment.recommendation
+        ? assessment.recommendation.trim().slice(0, 1000)
+        : undefined,
+      instructorName: assessment.instructorName
+        ? assessment.instructorName.trim().slice(0, 160)
+        : undefined,
+      published: Boolean(assessment.published),
+      waSent: assessment.waSent !== undefined ? Boolean(assessment.waSent) : undefined,
+      waSentAt: assessment.waSentAt ? assessment.waSentAt.trim().slice(0, 64) : undefined,
+      updatedAt: (assessment.updatedAt || new Date().toISOString()).trim().slice(0, 64),
     });
-    await setDoc(doc(db, 'assessments', assessment.id), payload, { merge: true });
-    console.log('[Firestore] Assessment saved to server:', assessment.id);
+    await setDoc(doc(db, 'assessments', cleanId), payload, { merge: true });
+    console.log('[Firestore] Assessment saved to server:', cleanId);
   } catch (err) {
     console.error('[Firestore] Failed to save assessment to server:', err);
     throw err;
@@ -813,9 +973,21 @@ export async function getPembinaCardFromFirestore(): Promise<PembinaCardProfile 
 export async function savePembinaCardToFirestore(profile: PembinaCardProfile): Promise<void> {
   try {
     const docRef = doc(db, 'settings', 'pembina_card');
+    const cleanAvatar = profile.avatarUrl ? profile.avatarUrl.trim() : undefined;
+    if (cleanAvatar && cleanAvatar.length > 900_000) {
+      throw new Error('Ukuran foto profil pembina terlalu besar untuk Cloud Firestore.');
+    }
     const payload = sanitizeForFirestore({
-      ...profile,
       id: 'pembina_card',
+      name: ((profile.name || '').trim().slice(0, 160)) || 'Pembina IT Club',
+      nip: (profile.nip || '').trim().slice(0, 60),
+      roleTitle: profile.roleTitle ? profile.roleTitle.trim().slice(0, 120) : undefined,
+      unit: profile.unit ? profile.unit.trim().slice(0, 120) : undefined,
+      rfidUid: profile.rfidUid ? profile.rfidUid.trim().slice(0, 80) : undefined,
+      qrCodeData: profile.qrCodeData ? profile.qrCodeData.trim().slice(0, 300) : undefined,
+      avatarUrl: cleanAvatar,
+      email: profile.email ? profile.email.trim().slice(0, 160) : undefined,
+      phone: profile.phone ? profile.phone.trim().slice(0, 40) : undefined,
       updatedAt: new Date().toISOString(),
     });
     await setDoc(docRef, payload, { merge: true });
@@ -889,8 +1061,10 @@ export async function saveCoachContactToFirestore(configPayload: CoachContactCon
   try {
     const docRef = doc(db, 'settings', 'coach_contact');
     const payload = sanitizeForFirestore({
-      ...configPayload,
       id: 'coach_contact',
+      coachName: ((configPayload.coachName || '').trim().slice(0, 160)) || 'Pembina IT Club',
+      coachWhatsapp: (configPayload.coachWhatsapp || '').trim().slice(0, 40),
+      coachEmail: (configPayload.coachEmail || '').trim().slice(0, 160),
       updatedAt: new Date().toISOString(),
     });
     await setDoc(docRef, payload, { merge: true });
@@ -917,14 +1091,19 @@ export async function getActivityRegistrationsFromFirestore(): Promise<ActivityR
 
 export async function saveActivityRegistrationToFirestore(reg: ActivityRegistration): Promise<void> {
   try {
+    const cleanId = normalizeDocId(reg.id, 'actreg');
     const payload = sanitizeForFirestore({
-      ...reg,
-      participantName: reg.participantName.trim().slice(0, 120),
-      participantClass: reg.participantClass.trim().slice(0, 80),
+      id: cleanId,
+      activityId: normalizeDocId(reg.activityId, 'act'),
+      activityTitle: ((reg.activityTitle || '').trim().slice(0, 200)) || 'Kegiatan IT Club',
+      participantName: ((reg.participantName || '').trim().slice(0, 120)) || 'Peserta',
+      participantClass: ((reg.participantClass || '').trim().slice(0, 80)) || '-',
       participantWhatsapp: reg.participantWhatsapp.trim().slice(0, 30),
-      reason: reg.reason.trim().slice(0, 1000),
+      reason: ((reg.reason || '').trim().slice(0, 1000)) || '-',
+      preferredChannel: reg.preferredChannel === 'email' ? 'email' : 'whatsapp',
+      createdAt: (reg.createdAt || new Date().toISOString()).trim().slice(0, 64),
     });
-    await setDoc(doc(db, 'activity_registrations', reg.id), payload);
+    await setDoc(doc(db, 'activity_registrations', cleanId), payload);
   } catch (err) {
     console.error('[Firestore] Failed to save activity registration:', err);
     throw err;
@@ -948,11 +1127,13 @@ export function subscribeToActivityRegistrations(
     return onSnapshot(
       q,
       (snapshot) => {
-        const list: ActivityRegistration[] = [];
-        snapshot.forEach((d) => {
-          list.push(d.data() as ActivityRegistration);
-        });
-        callback(list);
+        if (!snapshot.empty || !snapshot.metadata.fromCache) {
+          const list: ActivityRegistration[] = [];
+          snapshot.forEach((d) => {
+            list.push(d.data() as ActivityRegistration);
+          });
+          callback(list);
+        }
       },
       (error) => console.warn('[Firestore] Activity registrations subscription error:', error)
     );
@@ -990,17 +1171,28 @@ export async function getOrSeedLearningModules(): Promise<LearningModule[]> {
 }
 
 export async function saveLearningModuleToFirestore(mod: LearningModule): Promise<void> {
+  const cleanId = normalizeDocId(mod.id, 'mod');
+  const cleanLevel: LearningModule['level'] =
+    mod.level === 'Menengah' || mod.level === 'Lanjutan' ? mod.level : 'Dasar';
   try {
     const payload = sanitizeForFirestore({
-      ...mod,
-      title: mod.title.trim().slice(0, 180),
-      description: mod.description.trim().slice(0, 2000),
-      syllabus: (mod.syllabus || []).slice(0, 30),
+      id: cleanId,
+      title: ((mod.title || '').trim().slice(0, 180)) || 'Modul IT Club',
+      track: (mod.track || '').trim().slice(0, 80),
+      level: cleanLevel,
+      duration: mod.duration ? mod.duration.trim().slice(0, 60) : undefined,
+      lessons: Math.max(1, Math.min(200, Math.round(Number(mod.lessons) || 1))),
+      description: (mod.description || '').trim().slice(0, 2000),
+      syllabus: (mod.syllabus || []).map((s) => String(s).trim()).filter(Boolean).slice(0, 30),
+      starterCode: mod.starterCode ? mod.starterCode.trim().slice(0, 12000) : undefined,
+      starterLanguage: mod.starterLanguage ? mod.starterLanguage.trim().slice(0, 40) : undefined,
+      pdfUrl: mod.pdfUrl ? mod.pdfUrl.trim().slice(0, 500) : undefined,
+      videoUrl: mod.videoUrl ? mod.videoUrl.trim().slice(0, 500) : undefined,
       updatedAt: new Date().toISOString(),
     });
-    await setDoc(doc(db, 'learning_modules', mod.id), payload, { merge: true });
+    await setDoc(doc(db, 'learning_modules', cleanId), payload, { merge: true });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `learning_modules/${mod.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `learning_modules/${cleanId}`);
   }
 }
 
@@ -1029,19 +1221,31 @@ export function subscribeToLearningModules(callback: (list: LearningModule[]) =>
 }
 
 export async function saveTaskSubmissionToFirestore(sub: TaskSubmission): Promise<void> {
+  const cleanId = normalizeDocId(sub.id, 'sub');
+  const cleanStatus: TaskSubmission['status'] =
+    sub.status === 'Dinilai' || sub.status === 'Perlu Revisi' ? sub.status : 'Menunggu';
   try {
     const payload = sanitizeForFirestore({
-      ...sub,
-      studentName: sub.studentName.trim().slice(0, 120),
-      nisn: sub.nisn.trim().slice(0, 40),
-      studentClass: sub.studentClass.trim().slice(0, 60),
+      id: cleanId,
+      moduleId: normalizeDocId(sub.moduleId, 'mod'),
+      moduleTitle: sub.moduleTitle ? sub.moduleTitle.trim().slice(0, 200) : undefined,
+      studentName: ((sub.studentName || '').trim().slice(0, 120)) || 'Siswa',
+      nisn: ((sub.nisn || '').trim().slice(0, 40)) || '-',
+      studentClass: sub.studentClass ? sub.studentClass.trim().slice(0, 60) : undefined,
+      division: sub.division ? sub.division.trim().slice(0, 80) : undefined,
       projectUrl: sub.projectUrl.trim().slice(0, 500),
-      notes: (sub.notes || '').trim().slice(0, 1000),
-      feedback: (sub.feedback || '').trim().slice(0, 1000),
+      notes: sub.notes ? sub.notes.trim().slice(0, 1000) : undefined,
+      status: cleanStatus,
+      feedback: sub.feedback ? sub.feedback.trim().slice(0, 1000) : undefined,
+      score:
+        sub.score !== undefined
+          ? Math.max(0, Math.min(100, Math.round(Number(sub.score) || 0)))
+          : undefined,
+      submittedAt: (sub.submittedAt || new Date().toISOString()).trim().slice(0, 64),
     });
-    await setDoc(doc(db, 'task_submissions', sub.id), payload, { merge: true });
+    await setDoc(doc(db, 'task_submissions', cleanId), payload, { merge: true });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `task_submissions/${sub.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `task_submissions/${cleanId}`);
   }
 }
 
@@ -1059,7 +1263,9 @@ export function subscribeToTaskSubmissions(callback: (list: TaskSubmission[]) =>
     return onSnapshot(
       q,
       (snap) => {
-        callback(snap.docs.map((d) => d.data() as TaskSubmission));
+        if (!snap.empty || !snap.metadata.fromCache) {
+          callback(snap.docs.map((d) => d.data() as TaskSubmission));
+        }
       },
       (err) => console.warn('[Firestore] Task submissions subscription error:', err)
     );
@@ -1108,15 +1314,24 @@ export async function getOrSeedAnnouncements(): Promise<LabAnnouncement[]> {
 }
 
 export async function saveAnnouncementToFirestore(ann: LabAnnouncement): Promise<void> {
+  const cleanId = normalizeDocId(ann.id, 'ann');
+  const cleanPriority: LabAnnouncement['priority'] =
+    ann.priority === 'Penting' || ann.priority === 'Lomba' || ann.priority === 'Libur'
+      ? ann.priority
+      : 'Info';
   try {
     const payload = sanitizeForFirestore({
-      ...ann,
-      title: ann.title.trim().slice(0, 160),
-      content: ann.content.trim().slice(0, 800),
+      id: cleanId,
+      title: ((ann.title || '').trim().slice(0, 160)) || 'Pengumuman IT Club',
+      content: ((ann.content || '').trim().slice(0, 800)) || '-',
+      priority: cleanPriority,
+      active: Boolean(ann.active),
+      authorName: ann.authorName ? ann.authorName.trim().slice(0, 120) : undefined,
+      createdAt: (ann.createdAt || new Date().toISOString()).trim().slice(0, 64),
     });
-    await setDoc(doc(db, 'announcements', ann.id), payload, { merge: true });
+    await setDoc(doc(db, 'announcements', cleanId), payload, { merge: true });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `announcements/${ann.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `announcements/${cleanId}`);
   }
 }
 
@@ -1134,7 +1349,9 @@ export function subscribeToAnnouncements(callback: (list: LabAnnouncement[]) => 
     return onSnapshot(
       q,
       (snap) => {
-        callback(snap.docs.map((d) => d.data() as LabAnnouncement));
+        if (!snap.empty || !snap.metadata.fromCache) {
+          callback(snap.docs.map((d) => d.data() as LabAnnouncement));
+        }
       },
       (err) => console.warn('[Firestore] Announcements subscription error:', err)
     );
@@ -1179,14 +1396,18 @@ export async function getStaffRoleByEmail(
 }
 
 export async function saveStaffRoleToFirestore(entry: StaffRoleEntry): Promise<void> {
-  const key = emailToDocKey(entry.email);
+  const cleanEmail = entry.email.trim().toLowerCase().slice(0, 160);
+  const key = emailToDocKey(cleanEmail);
+  const cleanRole: StaffRoleEntry['role'] = entry.role === 'guru_admin' ? 'guru_admin' : 'pengurus';
   try {
     await setDoc(
       doc(db, 'staff_roles', key),
       sanitizeForFirestore({
-        ...entry,
-        email: entry.email.trim().toLowerCase(),
-        name: entry.name.trim().slice(0, 120),
+        email: cleanEmail,
+        name: ((entry.name || '').trim().slice(0, 120)) || 'Pengurus IT Club',
+        role: cleanRole,
+        addedBy: entry.addedBy ? entry.addedBy.trim().slice(0, 160) : undefined,
+        createdAt: (entry.createdAt || new Date().toISOString()).trim().slice(0, 64),
       }),
       { merge: true }
     );

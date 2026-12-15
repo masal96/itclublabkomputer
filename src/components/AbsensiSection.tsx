@@ -73,7 +73,7 @@ interface AbsensiSectionProps {
   admin: AdminUser;
   students: Student[];
   attendanceRecords: AttendanceRecord[];
-  onAddAttendance: (record: AttendanceRecord) => void;
+  onAddAttendance: (record: AttendanceRecord) => Promise<void> | void;
   onResetAttendance?: () => Promise<number | void> | void;
   onOpenAdminModal: () => void;
 }
@@ -721,7 +721,12 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
         isPembina: isPembinaTap,
       };
 
-      onAddAttendance(newRecord);
+      Promise.resolve(onAddAttendance(newRecord)).catch(() => {
+        setScanMessage({
+          type: 'error',
+          text: `Gagal menyimpan presensi ${targetStudent.name} ke Cloud Firestore. Periksa koneksi internet Anda.`,
+        });
+      });
       setLastScannedStudent({ student: targetStudent, record: newRecord });
 
       // Otomatis kirim notifikasi WhatsApp ke wali murid (hanya untuk siswa)
@@ -847,7 +852,12 @@ export const AbsensiSection: React.FC<AbsensiSectionProps> = ({
         isPembina: isPembinaQr,
       };
 
-      onAddAttendance(newRecord);
+      Promise.resolve(onAddAttendance(newRecord)).catch(() => {
+        setScanMessage({
+          type: 'error',
+          text: `Gagal menyimpan presensi ${targetStudent.name} ke Cloud Firestore. Periksa koneksi internet Anda.`,
+        });
+      });
       setLastScannedStudent({ student: targetStudent, record: newRecord });
 
       // Otomatis kirim notifikasi WhatsApp ke wali murid (hanya untuk siswa)

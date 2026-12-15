@@ -618,6 +618,13 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
           text: `Penilaian untuk ${std.name} (${payload.finalScore} / Grade ${payload.grade}) berhasil disimpan ke Cloud Firestore.`,
         });
       }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error
+          ? `Gagal menyimpan penilaian: ${err.message}`
+          : 'Gagal menyimpan penilaian ke Cloud Firestore. Periksa koneksi internet Anda lalu coba lagi.',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -629,13 +636,20 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
       published: !a.published,
       updatedAt: new Date().toISOString(),
     };
-    await onUpdateAssessment(updated);
-    setFeedback({
-      type: 'info',
-      text: updated.published
-        ? `Rapor ${a.studentName} sekarang DITAMPILKAN di Portal Wali Murid.`
-        : `Rapor ${a.studentName} diubah menjadi DRAFT (disembunyikan dari Wali Murid).`,
-    });
+    try {
+      await onUpdateAssessment(updated);
+      setFeedback({
+        type: 'info',
+        text: updated.published
+          ? `Rapor ${a.studentName} sekarang DITAMPILKAN di Portal Wali Murid.`
+          : `Rapor ${a.studentName} diubah menjadi DRAFT (disembunyikan dari Wali Murid).`,
+      });
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: `Gagal mengubah status publikasi rapor ${a.studentName}. Periksa koneksi internet Anda.`,
+      });
+    }
   };
 
   const handleSendWaReport = async (a: StudentAssessment) => {
@@ -656,6 +670,11 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
         type: res.success ? 'success' : 'error',
         text: res.message,
         waUrl: res.url,
+      });
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: 'Gagal memperbarui status pengiriman WhatsApp ke server.',
       });
     } finally {
       setSendingWaId(null);
@@ -1473,8 +1492,19 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
                                   <button
                                     type="button"
                                     onClick={async () => {
-                                      await onDeleteAssessment(item.id);
-                                      setConfirmDeleteId(null);
+                                      try {
+                                        await onDeleteAssessment(item.id);
+                                        setConfirmDeleteId(null);
+                                        setFeedback({
+                                          type: 'info',
+                                          text: `Data penilaian ${item.studentName} telah dihapus.`,
+                                        });
+                                      } catch {
+                                        setFeedback({
+                                          type: 'error',
+                                          text: `Gagal menghapus penilaian ${item.studentName} dari Cloud Firestore.`,
+                                        });
+                                      }
                                     }}
                                     className="text-[11px] font-bold text-rose-300 hover:text-white"
                                   >

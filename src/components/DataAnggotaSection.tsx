@@ -32,9 +32,9 @@ import { compressImageFile } from '../utils/imageCompression';
 interface DataAnggotaSectionProps {
   admin: AdminUser;
   students: Student[];
-  onAddStudent: (newStudent: Student) => void;
-  onUpdateStudent: (updatedStudent: Student) => void;
-  onDeleteStudent: (id: string) => void;
+  onAddStudent: (newStudent: Student) => Promise<void> | void;
+  onUpdateStudent: (updatedStudent: Student) => Promise<void> | void;
+  onDeleteStudent: (id: string) => Promise<void> | void;
   onOpenAdminModal: () => void;
   onNavigateToCardStudio?: (student: Student) => void;
 }
@@ -159,7 +159,7 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
   };
 
   // Save Edit
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentToEdit) return;
 
@@ -182,13 +182,22 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
       parentName: editParentName.trim() || undefined,
       parentPhone: editParentPhone.trim() || undefined,
       avatarUrl: editAvatarUrl || studentToEdit.avatarUrl,
-      qrCodeData: `ITCLUB:${editNisn.trim()}:${editName.trim()}:${editClass.trim()}`,
+      qrCodeData: `ITCLUB:${editNisn.trim()}:${editName.trim()}:${editClass.trim()}`.slice(0, 300),
     };
 
-    onUpdateStudent(updated);
-    setShowEditModal(false);
-    setStudentToEdit(null);
-    showToast('success', `Data anggota ${updated.name} berhasil diperbarui.`);
+    try {
+      await onUpdateStudent(updated);
+      setShowEditModal(false);
+      setStudentToEdit(null);
+      showToast('success', `Data anggota ${updated.name} berhasil diperbarui.`);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? `Gagal memperbarui data anggota: ${err.message}`
+          : 'Gagal memperbarui data anggota di Cloud Firestore.'
+      );
+    }
   };
 
   // Open Add Modal
@@ -224,7 +233,7 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
   };
 
   // Save Add
-  const handleSaveAdd = (e: React.FormEvent) => {
+  const handleSaveAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addName.trim() || !addNisn.trim()) {
       showToast('error', 'Nama lengkap dan NIS wajib diisi.');
@@ -244,9 +253,9 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
       class: addClass.trim() || 'X RPL 1',
       division: addDivision,
       rfidUid: addRfidUid.trim() || generateRandomRfid(),
-      qrCodeData: `ITCLUB:${addNisn.trim()}:${addName.trim()}:${addClass.trim()}`,
+      qrCodeData: `ITCLUB:${addNisn.trim()}:${addName.trim()}:${addClass.trim()}`.slice(0, 300),
       avatarUrl: addAvatarUrl,
-      email: addEmail.trim() || `${addNisn.trim()}@student.sch.id`,
+      email: (addEmail.trim() || `${addNisn.trim()}@student.sch.id`).slice(0, 160),
       phone: addPhone.trim() || '0812-0000-0000',
       parentName: addParentName.trim() || undefined,
       parentPhone: addParentPhone.trim() || undefined,
@@ -255,9 +264,18 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
       position: addPosition.trim() || (addStatus === 'Pengurus' ? 'Pengurus Divisi' : 'Anggota'),
     };
 
-    onAddStudent(newStudent);
-    setShowAddModal(false);
-    showToast('success', `Anggota baru ${newStudent.name} berhasil ditambahkan.`);
+    try {
+      await onAddStudent(newStudent);
+      setShowAddModal(false);
+      showToast('success', `Anggota baru ${newStudent.name} berhasil ditambahkan.`);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? `Gagal menambahkan anggota: ${err.message}`
+          : 'Gagal menyimpan anggota baru ke Cloud Firestore.'
+      );
+    }
   };
 
   // Open Delete Confirmation
@@ -267,13 +285,17 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
   };
 
   // Execute Delete
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!studentToDelete) return;
     const deletedName = studentToDelete.name;
-    onDeleteStudent(studentToDelete.id);
-    setShowDeleteModal(false);
-    setStudentToDelete(null);
-    showToast('success', `Anggota ${deletedName} berhasil dihapus dari database.`);
+    try {
+      await onDeleteStudent(studentToDelete.id);
+      setShowDeleteModal(false);
+      setStudentToDelete(null);
+      showToast('success', `Anggota ${deletedName} berhasil dihapus dari database.`);
+    } catch {
+      showToast('error', `Gagal menghapus anggota ${deletedName} dari Cloud Firestore.`);
+    }
   };
 
   // Export CSV
@@ -417,7 +439,8 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
               </span>
             </div>
             <p className="text-xs sm:text-sm text-slate-400">
-              Instruktur Pengelola: <span className="text-cyan-300 font-medium">{admin.name}</span> (NIP: {admin.nip})
+              Instruktur Pengelola: <span className="text-cyan-300 font-medium">{admin.name}</span>
+              {admin.nip ? ` (NIP: ${admin.nip})` : ''}
             </p>
           </div>
         </div>

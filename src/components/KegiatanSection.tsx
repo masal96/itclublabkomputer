@@ -53,9 +53,9 @@ interface KegiatanSectionProps {
   admin?: AdminUser;
   activities: ActivityEvent[];
   activityPosts?: ActivityPost[];
-  onAddActivity?: (activity: ActivityEvent) => void;
-  onUpdateActivity?: (activity: ActivityEvent) => void;
-  onDeleteActivity?: (id: string) => void;
+  onAddActivity?: (activity: ActivityEvent) => Promise<void> | void;
+  onUpdateActivity?: (activity: ActivityEvent) => Promise<void> | void;
+  onDeleteActivity?: (id: string) => Promise<void> | void;
   onSavePost?: (post: ActivityPost) => Promise<void>;
   onDeletePost?: (id: string) => Promise<void>;
   onRefreshPosts?: () => Promise<void>;
@@ -296,7 +296,11 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
           (registerModalActivity.registeredCount || 0) + 1
         ),
       };
-      onUpdateActivity?.(updatedActivity);
+      try {
+        await onUpdateActivity?.(updatedActivity);
+      } catch {
+        // non-blocking quota counter failure shouldn't fail participant registration receipt
+      }
 
       const messageText = generateActivityRegistrationWhatsAppMessage(newReg, registerModalActivity);
       const emailUrl = getCoachEmailMailtoUrl(coachContact.coachEmail, newReg, registerModalActivity);
@@ -420,53 +424,61 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
     setShowFormModal(true);
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) return;
 
-    if (editingActivity) {
-      const updated: ActivityEvent = {
-        ...editingActivity,
-        title: formTitle.trim(),
-        category: formCategory.trim(),
-        status: formStatus,
-        date: formDate.trim(),
-        time: formTime.trim(),
-        location: formLocation.trim(),
-        speaker: formSpeaker.trim(),
-        maxParticipants: Number(formMaxParticipants) || 30,
-        registeredCount: Number(formRegisteredCount) || 0,
-        description: formDescription.trim(),
-      };
-      onUpdateActivity?.(updated);
-      showToast(`Kegiatan "${updated.title}" berhasil diperbarui.`);
-    } else {
-      const newAct: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        title: formTitle.trim(),
-        category: formCategory.trim(),
-        status: formStatus,
-        date: formDate.trim(),
-        time: formTime.trim(),
-        location: formLocation.trim(),
-        speaker: formSpeaker.trim(),
-        maxParticipants: Number(formMaxParticipants) || 30,
-        registeredCount: Number(formRegisteredCount) || 0,
-        description: formDescription.trim(),
-      };
-      onAddActivity?.(newAct);
-      showToast(`Kegiatan baru "${newAct.title}" berhasil ditambahkan.`);
-    }
+    try {
+      if (editingActivity) {
+        const updated: ActivityEvent = {
+          ...editingActivity,
+          title: formTitle.trim(),
+          category: formCategory.trim(),
+          status: formStatus,
+          date: formDate.trim(),
+          time: formTime.trim(),
+          location: formLocation.trim(),
+          speaker: formSpeaker.trim(),
+          maxParticipants: Math.max(1, Number(formMaxParticipants) || 30),
+          registeredCount: Math.max(0, Number(formRegisteredCount) || 0),
+          description: formDescription.trim(),
+        };
+        await onUpdateActivity?.(updated);
+        showToast(`Kegiatan "${updated.title}" berhasil diperbarui.`);
+      } else {
+        const newAct: ActivityEvent = {
+          id: `act-${Date.now()}`,
+          title: formTitle.trim(),
+          category: formCategory.trim(),
+          status: formStatus,
+          date: formDate.trim(),
+          time: formTime.trim(),
+          location: formLocation.trim(),
+          speaker: formSpeaker.trim(),
+          maxParticipants: Math.max(1, Number(formMaxParticipants) || 30),
+          registeredCount: Math.max(0, Number(formRegisteredCount) || 0),
+          description: formDescription.trim(),
+        };
+        await onAddActivity?.(newAct);
+        showToast(`Kegiatan baru "${newAct.title}" berhasil ditambahkan.`);
+      }
 
-    setShowFormModal(false);
+      setShowFormModal(false);
+    } catch {
+      showToast('Gagal menyimpan agenda kegiatan ke Cloud Firestore. Coba lagi.');
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (deletingId) {
-      onDeleteActivity?.(deletingId);
-      showToast(`Kegiatan "${deletingTitle}" berhasil dihapus.`);
-      setDeletingId(null);
-      setDeletingTitle('');
+      try {
+        await onDeleteActivity?.(deletingId);
+        showToast(`Kegiatan "${deletingTitle}" berhasil dihapus.`);
+        setDeletingId(null);
+        setDeletingTitle('');
+      } catch {
+        showToast('Gagal menghapus agenda kegiatan dari Cloud Firestore.');
+      }
     }
   };
 

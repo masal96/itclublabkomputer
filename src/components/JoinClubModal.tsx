@@ -19,7 +19,7 @@ import { compressImageFile } from '../utils/imageCompression';
 interface JoinClubModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onStudentRegistered: (student: Student) => void;
+  onStudentRegistered: (student: Student) => Promise<void> | void;
 }
 
 export const JoinClubModal: React.FC<JoinClubModalProps> = ({
@@ -35,6 +35,8 @@ export const JoinClubModal: React.FC<JoinClubModalProps> = ({
   const [motivation, setMotivation] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string>('https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=300&auto=format&fit=crop&q=80');
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [registeredCard, setRegisteredCard] = useState<Student | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -57,46 +59,66 @@ export const JoinClubModal: React.FC<JoinClubModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !nisn) return;
+    const cleanName = name.trim().slice(0, 160);
+    const cleanNisn = nisn.trim().slice(0, 60);
+    const cleanClass = studentClass.trim().slice(0, 80);
+    const cleanPhone = phone.trim().slice(0, 40);
+    if (!cleanName || !cleanNisn) return;
+
+    setSubmitError(null);
+    setIsSubmitting(true);
 
     const randomUid = `B${Math.floor(100 + Math.random() * 900)}-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(10 + Math.random() * 90)}`;
+    const localEmailPrefix = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 120) || cleanNisn;
     const newStudent: Student = {
       id: `std-${Date.now()}`,
-      nisn: nisn.trim(),
-      name: name.trim(),
-      class: studentClass,
+      nisn: cleanNisn,
+      name: cleanName,
+      class: cleanClass,
       division: division,
       rfidUid: randomUid,
-      qrCodeData: `ITCLUB:${nisn}:${name}:${studentClass}`,
+      qrCodeData: `ITCLUB:${cleanNisn}:${cleanName}:${cleanClass}`.slice(0, 300),
       avatarUrl: avatarUrl || `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=300&auto=format&fit=crop&q=80`,
-      email: `${name.toLowerCase().replace(/\s+/g, '.')}@student.sch.id`,
-      phone: phone.trim(),
+      email: `${localEmailPrefix}@student.sch.id`.slice(0, 160),
+      phone: cleanPhone,
       joinedDate: new Date().toISOString().split('T')[0],
       status: 'Aktif',
       position: 'Anggota Baru 2026/2027',
     };
 
-    onStudentRegistered(newStudent);
-    setRegisteredCard(newStudent);
-    setIsSuccess(true);
-
     try {
-      confetti({
-        particleCount: 80,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#06b6d4', '#14b8a6', '#8b5cf6', '#38bdf8'],
-      });
-    } catch {
-      // Audio or animation fallback
+      await onStudentRegistered(newStudent);
+      setRegisteredCard(newStudent);
+      setIsSuccess(true);
+
+      try {
+        confetti({
+          particleCount: 80,
+          spread: 70,
+          origin: { y: 0.6 },
+          colors: ['#06b6d4', '#14b8a6', '#8b5cf6', '#38bdf8'],
+        });
+      } catch {
+        // Audio or animation fallback
+      }
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengirim pendaftaran ke Cloud Firestore. Periksa koneksi internet Anda lalu coba lagi.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleResetAndClose = () => {
     setIsSuccess(false);
     setRegisteredCard(null);
+    setSubmitError(null);
+    setUploadError(null);
     setName('');
     setNisn('');
     setPhone('');
@@ -251,13 +273,20 @@ export const JoinClubModal: React.FC<JoinClubModalProps> = ({
                 />
               </div>
 
+              {submitError && (
+                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+                  {submitError}
+                </div>
+              )}
+
               <div className="pt-3">
                 <button
                   type="submit"
-                  className="w-full py-3 px-4 rounded-xl font-bold text-sm text-slate-950 bg-gradient-to-r from-cyan-400 via-teal-300 to-cyan-400 hover:from-cyan-300 hover:to-teal-200 transition-all shadow-lg shadow-cyan-500/25 flex items-center justify-center gap-2"
+                  disabled={isSubmitting}
+                  className="w-full py-3 px-4 rounded-xl font-bold text-sm text-slate-950 bg-gradient-to-r from-cyan-400 via-teal-300 to-cyan-400 hover:from-cyan-300 hover:to-teal-200 transition-all shadow-lg shadow-cyan-500/25 flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <Sparkles className="w-4 h-4 text-slate-950" />
-                  <span>Kirim Formulir &amp; Terbitkan Kartu ID</span>
+                  <span>{isSubmitting ? 'Menyimpan Pendaftaran...' : 'Kirim Formulir & Terbitkan Kartu ID'}</span>
                 </button>
               </div>
             </form>

@@ -6,16 +6,33 @@ import {
   Plus, 
   Edit3, 
   Trash2, 
-  Lock, 
   X, 
   Check, 
   Users, 
   Tag,
   Link2,
   Copy,
-  Globe
+  Globe,
+  AlertCircle
 } from 'lucide-react';
 import { PortfolioItem, AdminUser } from '../types';
+import csharpShowcaseImg from '../assets/images/csharp_game_showcase_1792487695848.jpg';
+import iotShowcaseImg from '../assets/images/iot_network_showcase_1792487696047.jpg';
+import heroLabShowcaseImg from '../assets/images/it_club_hero_lab_1792487696150.jpg';
+
+function resolvePortfolioImageUrl(raw?: string): string {
+  const val = (raw || '').trim();
+  if (!val || val === 'seed:csharp' || val.endsWith('/csharp_game_showcase_1792487695848.jpg')) {
+    return csharpShowcaseImg;
+  }
+  if (val === 'seed:iot' || val.endsWith('/iot_network_showcase_1792487696047.jpg')) {
+    return iotShowcaseImg;
+  }
+  if (val === 'seed:herolab' || val.endsWith('/it_club_hero_lab_1792487696150.jpg')) {
+    return heroLabShowcaseImg;
+  }
+  return val;
+}
 
 function normalizeExternalUrl(raw?: string): string | null {
   if (!raw) return null;
@@ -43,9 +60,9 @@ function getDomainLabel(url: string): string {
 interface PortofolioSectionProps {
   admin: AdminUser;
   portfolioList: PortfolioItem[];
-  onAddPortfolio: (item: PortfolioItem) => void;
-  onUpdatePortfolio: (item: PortfolioItem) => void;
-  onDeletePortfolio: (id: string) => void;
+  onAddPortfolio: (item: PortfolioItem) => Promise<void> | void;
+  onUpdatePortfolio: (item: PortfolioItem) => Promise<void> | void;
+  onDeletePortfolio: (id: string) => Promise<void> | void;
   onOpenAdminModal: () => void;
 }
 
@@ -55,7 +72,6 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
   onAddPortfolio,
   onUpdatePortfolio,
   onDeletePortfolio,
-  onOpenAdminModal,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [activeModalItem, setActiveModalItem] = useState<PortfolioItem | null>(null);
@@ -73,6 +89,9 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
   const [formGithubUrl, setFormGithubUrl] = useState('');
   const [formTags, setFormTags] = useState('');
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   const categories = ['Semua', 'C# Desktop', 'Scratch/Pictoblox Game', 'UI/UX Design', 'Robotika & IoT', 'Web Apps'];
 
@@ -92,12 +111,13 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
 
   const handleOpenAdd = () => {
     setEditingItem(null);
+    setFormError(null);
     setFormTitle('');
     setFormCategory('C# Desktop');
     setFormDesc('');
     setFormAuthors('Rizky Ramadhan, Zahra Nabila');
     setFormClass('Kelas XI RPL 1');
-    setFormImageUrl('/src/assets/images/csharp_game_showcase_1792487695848.jpg');
+    setFormImageUrl('seed:csharp');
     setFormDemoUrl('');
     setFormGithubUrl('');
     setFormTags('C# .NET, MonoGame, Aseprite');
@@ -106,6 +126,7 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
 
   const handleOpenEdit = (item: PortfolioItem) => {
     setEditingItem(item);
+    setFormError(null);
     setFormTitle(item.title);
     setFormCategory(item.category);
     setFormDesc(item.description);
@@ -118,47 +139,68 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
     setShowFormModal(true);
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) return;
+    setFormError(null);
+    setIsSaving(true);
 
-    const tagsArray = formTags.split(',').map((t) => t.trim()).filter(Boolean);
-    const authorsArray = formAuthors.split(',').map((a) => a.trim()).filter(Boolean);
+    const tagsArray = formTags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 20);
+    const authorsArray = formAuthors.split(',').map((a) => a.trim()).filter(Boolean).slice(0, 15);
     const cleanedDemoUrl = normalizeExternalUrl(formDemoUrl) || '';
     const cleanedGithubUrl = normalizeExternalUrl(formGithubUrl) || '';
 
-    if (editingItem) {
-      onUpdatePortfolio({
-        ...editingItem,
-        title: formTitle,
-        category: formCategory,
-        description: formDesc,
-        studentAuthors: authorsArray,
-        gradeClass: formClass,
-        imageUrl: formImageUrl.trim() || editingItem.imageUrl,
-        demoUrl: cleanedDemoUrl,
-        githubUrl: cleanedGithubUrl,
-        techTags: tagsArray,
-      });
-    } else {
-      const newItem: PortfolioItem = {
-        id: `port-${Date.now()}`,
-        title: formTitle,
-        category: formCategory,
-        description: formDesc,
-        studentAuthors: authorsArray,
-        gradeClass: formClass,
-        imageUrl: formImageUrl.trim() || '/src/assets/images/csharp_game_showcase_1792487695848.jpg',
-        demoUrl: cleanedDemoUrl,
-        githubUrl: cleanedGithubUrl,
-        featured: false,
-        date: new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }),
-        techTags: tagsArray.length > 0 ? tagsArray : ['Inovasi Siswa', 'IT Club'],
-      };
-      onAddPortfolio(newItem);
-    }
+    try {
+      if (editingItem) {
+        await onUpdatePortfolio({
+          ...editingItem,
+          title: formTitle.trim(),
+          category: formCategory,
+          description: formDesc.trim(),
+          studentAuthors: authorsArray,
+          gradeClass: formClass.trim(),
+          imageUrl: formImageUrl.trim() || editingItem.imageUrl,
+          demoUrl: cleanedDemoUrl,
+          githubUrl: cleanedGithubUrl,
+          techTags: tagsArray,
+        });
+      } else {
+        const newItem: PortfolioItem = {
+          id: `port-${Date.now()}`,
+          title: formTitle.trim(),
+          category: formCategory,
+          description: formDesc.trim(),
+          studentAuthors: authorsArray,
+          gradeClass: formClass.trim(),
+          imageUrl: formImageUrl.trim() || 'seed:csharp',
+          demoUrl: cleanedDemoUrl,
+          githubUrl: cleanedGithubUrl,
+          featured: false,
+          date: new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }),
+          techTags: tagsArray.length > 0 ? tagsArray : ['Inovasi Siswa', 'IT Club'],
+        };
+        await onAddPortfolio(newItem);
+      }
 
-    setShowFormModal(false);
+      setShowFormModal(false);
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan portofolio ke Cloud Firestore. Periksa koneksi internet Anda.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteClick = async (id: string) => {
+    setPageError(null);
+    try {
+      await onDeletePortfolio(id);
+    } catch {
+      setPageError('Gagal menghapus portofolio dari Cloud Firestore. Silakan coba lagi.');
+    }
   };
 
   return (
@@ -180,8 +222,8 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
         </div>
 
         {/* Action Button */}
-        <div className="flex items-center gap-3">
-          {admin.isAuthenticated ? (
+        {admin.isAuthenticated && (
+          <div className="flex items-center gap-3">
             <button
               onClick={handleOpenAdd}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 text-xs font-bold hover:opacity-95 shadow-md shadow-cyan-500/20"
@@ -189,17 +231,16 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
               <Plus className="w-4 h-4" />
               <span>Tambah Portofolio Siswa</span>
             </button>
-          ) : (
-            <button
-              onClick={onOpenAdminModal}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 border border-violet-500/30 text-xs font-medium text-violet-300 hover:text-white transition-all"
-            >
-              <Lock className="w-3.5 h-3.5 text-amber-400" />
-              <span>Login Guru untuk Kelola Portofolio</span>
-            </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
+
+      {pageError && (
+        <div className="mb-6 p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{pageError}</span>
+        </div>
+      )}
 
       {/* Filter Category Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-8 border-b border-slate-800">
@@ -240,7 +281,7 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
                   onClick={() => setActiveModalItem(item)}
                 >
                   <img
-                    src={item.imageUrl}
+                    src={resolvePortfolioImageUrl(item.imageUrl)}
                     alt={item.title}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     referrerPolicy="no-referrer"
@@ -376,7 +417,7 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => onDeletePortfolio(item.id)}
+                        onClick={() => handleDeleteClick(item.id)}
                         className="p-1 rounded-lg hover:bg-red-950 text-slate-400 hover:text-red-400"
                         title="Hapus Portofolio"
                       >
@@ -404,7 +445,7 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
 
             <div className="aspect-video rounded-xl overflow-hidden mb-6 border border-slate-700 bg-slate-950">
               <img
-                src={activeModalItem.imageUrl}
+                src={resolvePortfolioImageUrl(activeModalItem.imageUrl)}
                 alt={activeModalItem.title}
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"
@@ -701,9 +742,17 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
                 />
               </div>
 
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
               <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-800">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setShowFormModal(false)}
                   className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white"
                 >
@@ -711,9 +760,10 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 text-xs font-bold hover:opacity-95 shadow-md shadow-cyan-500/20"
+                  disabled={isSaving}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 text-xs font-bold hover:opacity-95 shadow-md shadow-cyan-500/20 disabled:opacity-50"
                 >
-                  {editingItem ? 'Simpan Perubahan' : 'Terbitkan Portofolio'}
+                  {isSaving ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Terbitkan Portofolio'}
                 </button>
               </div>
             </form>

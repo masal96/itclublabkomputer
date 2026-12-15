@@ -18,9 +18,9 @@ import { ScheduleItem, DayOfWeek, AdminUser } from '../types';
 interface JadwalSectionProps {
   admin: AdminUser;
   scheduleList: ScheduleItem[];
-  onAddSchedule: (item: ScheduleItem) => void;
-  onUpdateSchedule: (item: ScheduleItem) => void;
-  onDeleteSchedule: (id: string) => void;
+  onAddSchedule: (item: ScheduleItem) => Promise<void> | void;
+  onUpdateSchedule: (item: ScheduleItem) => Promise<void> | void;
+  onDeleteSchedule: (id: string) => Promise<void> | void;
   onOpenAdminModal: () => void;
 }
 
@@ -46,6 +46,9 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
   const [formRoom, setFormRoom] = useState<ScheduleItem['room']>('Lab Komputer');
   const [formCapacity, setFormCapacity] = useState(36);
   const [formDesc, setFormDesc] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const days: DayOfWeek[] = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
   const rooms = [
@@ -62,6 +65,7 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
 
   const handleOpenAdd = () => {
     setEditingItem(null);
+    setFormError(null);
     setFormTitle('');
     setFormCategory('IT Club');
     setFormDay(selectedDay);
@@ -76,6 +80,7 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
 
   const handleOpenEdit = (item: ScheduleItem) => {
     setEditingItem(item);
+    setFormError(null);
     setFormTitle(item.title);
     setFormCategory(item.category);
     setFormDay(item.day);
@@ -88,40 +93,57 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
     setShowAddModal(true);
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) return;
+    setFormError(null);
+    setIsSaving(true);
 
-    if (editingItem) {
-      onUpdateSchedule({
-        ...editingItem,
-        title: formTitle,
-        category: formCategory,
-        day: formDay,
-        startTime: formStartTime,
-        endTime: formEndTime,
-        instructor: formInstructor,
-        room: formRoom,
-        capacity: Number(formCapacity),
-        description: formDesc,
-      });
-    } else {
-      const newItem: ScheduleItem = {
-        id: `sch-${Date.now()}`,
-        title: formTitle,
-        category: formCategory,
-        day: formDay,
-        startTime: formStartTime,
-        endTime: formEndTime,
-        instructor: formInstructor,
-        room: formRoom,
-        capacity: Number(formCapacity),
-        description: formDesc,
-      };
-      onAddSchedule(newItem);
+    try {
+      if (editingItem) {
+        await onUpdateSchedule({
+          ...editingItem,
+          title: formTitle.trim(),
+          category: formCategory,
+          day: formDay,
+          startTime: formStartTime,
+          endTime: formEndTime,
+          instructor: formInstructor.trim(),
+          room: formRoom,
+          capacity: Number(formCapacity),
+          description: formDesc.trim(),
+        });
+      } else {
+        const newItem: ScheduleItem = {
+          id: `sch-${Date.now()}`,
+          title: formTitle.trim(),
+          category: formCategory,
+          day: formDay,
+          startTime: formStartTime,
+          endTime: formEndTime,
+          instructor: formInstructor.trim(),
+          room: formRoom,
+          capacity: Number(formCapacity),
+          description: formDesc.trim(),
+        };
+        await onAddSchedule(newItem);
+      }
+
+      setShowAddModal(false);
+    } catch {
+      setFormError('Gagal menyimpan jadwal ke Cloud Firestore. Periksa koneksi internet Anda.');
+    } finally {
+      setIsSaving(false);
     }
+  };
 
-    setShowAddModal(false);
+  const handleDeleteClick = async (id: string) => {
+    setPageError(null);
+    try {
+      await onDeleteSchedule(id);
+    } catch {
+      setPageError('Gagal menghapus sesi jadwal dari Cloud Firestore.');
+    }
   };
 
   return (
@@ -155,6 +177,12 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
           </div>
         )}
       </div>
+
+      {pageError && (
+        <div className="mb-6 p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+          {pageError}
+        </div>
+      )}
 
       {/* Filters: Day Selector & Room Filter */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 bg-[#0b1120] p-3 rounded-2xl border border-slate-800">
@@ -282,7 +310,7 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => onDeleteSchedule(item.id)}
+                        onClick={() => handleDeleteClick(item.id)}
                         className="p-1.5 rounded-lg bg-slate-900 hover:bg-red-950 text-slate-300 hover:text-red-400 transition-colors"
                         title="Hapus Sesi Ini"
                       >
@@ -434,9 +462,16 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
                 />
               </div>
 
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+                  {formError}
+                </div>
+              )}
+
               <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-800">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setShowAddModal(false)}
                   className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white"
                 >
@@ -444,9 +479,10 @@ export const JadwalSection: React.FC<JadwalSectionProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 text-xs font-bold hover:opacity-95 shadow-md shadow-cyan-500/20"
+                  disabled={isSaving}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-400 to-cyan-400 text-slate-950 text-xs font-bold hover:opacity-95 shadow-md shadow-cyan-500/20 disabled:opacity-50"
                 >
-                  {editingItem ? 'Simpan Perubahan' : 'Terbitkan Jadwal'}
+                  {isSaving ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Terbitkan Jadwal'}
                 </button>
               </div>
             </form>
