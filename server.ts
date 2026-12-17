@@ -150,16 +150,47 @@ function issueServerSession(role: 'guru_admin' | 'pengurus', email: string, name
 function isAuthorizedGuruReset(req: Request): boolean {
   const authHeader = String(req.headers.authorization || '').trim();
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (token) {
-    const sess = adminSessions.get(token);
-    if (sess && sess.role === 'guru_admin') return true;
+  if (!token) return false;
+  const sess = adminSessions.get(token);
+  if (!sess || sess.role !== 'guru_admin') return false;
+  // Expire server sessions after 12 hours
+  if (Date.now() - sess.createdAt > 12 * 60 * 60 * 1000) {
+    adminSessions.delete(token);
+    return false;
   }
-  const googleEmail = String(req.headers['x-pembina-email'] || '').trim().toLowerCase();
-  const googleUid = String(req.headers['x-firebase-uid'] || '').trim();
-  if (googleEmail === 'dwiambalaziz@gmail.com' && googleUid.length >= 10) {
+  return true;
+}
+
+function isSafeExternalWebhookUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80')
+    ) {
+      return false;
+    }
+    const match172 = /^172\.(\d+)\./.exec(host);
+    if (match172) {
+      const octet = Number(match172[1]);
+      if (octet >= 16 && octet <= 31) return false;
+    }
     return true;
+  } catch {
+    return false;
   }
-  return false;
 }
 
 function sanitizeForFirestore(obj: Record<string, unknown>): Record<string, unknown> {
@@ -413,8 +444,12 @@ async function dispatchWhatsAppServerSide(
   }
 
   if (waSettings.mode === 'gateway' && waSettings.provider === 'custom' && waSettings.customEndpoint?.trim()) {
+    const webhookUrl = waSettings.customEndpoint.trim();
+    if (!isSafeExternalWebhookUrl(webhookUrl)) {
+      return { sent: false, detail: 'URL Webhook kustom tidak diizinkan (wajib URL publik HTTP/HTTPS).' };
+    }
     try {
-      const res = await fetch(waSettings.customEndpoint.trim(), {
+      const res = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -459,9 +494,12 @@ const app = express();
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Open CORS for /api/* so ESP32, Postman, or external tools can call cleanly
+// CORS for /api/*: open for ESP32/public read routes, restricted on auth/reset routes
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const isSensitiveRoute = req.path === '/auth/login' || req.path === '/attendance/reset';
+  if (!isSensitiveRoute) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key');
   if (req.method === 'OPTIONS') {
@@ -526,7 +564,7 @@ app.get('/api/students', async (req: Request, res: Response) => {
     const snapshot = await getDocs(collection(db, 'students'));
     let list: StudentDoc[] = [];
     snapshot.forEach((d) => {
-      list.push(d.data() as StudentDoc);
+      list.push({ ...(d.data() as StudentDoc), id: d.id });
     });
 
     const rfidParam = String(req.query.rfid || req.query.uid || '').trim();
@@ -564,7 +602,7 @@ app.get('/api/rfid/check/:uid', async (req: Request, res: Response) => {
     const snapshot = await getDocs(collection(db, 'students'));
     let matched: StudentDoc | null = null;
     snapshot.forEach((d) => {
-      const s = d.data() as StudentDoc;
+      const s = { ...(d.data() as StudentDoc), id: d.id };
       if (sameCardCode(normalizeRfidUid(s.rfidUid || ''), normalized) || sameCardCode(normalizeRfidUid(String(s.nisn || '')), normalized)) {
         matched = s;
       }
@@ -656,7 +694,7 @@ async function handleRfidTap(req: Request, res: Response) {
     let matchedPembina: PembinaCardDoc | null = null;
 
     for (const d of studentsSnap.docs) {
-      const s = d.data() as StudentDoc;
+      const s = { ...(d.data() as StudentDoc), id: d.id };
       if (
         sameCardCode(normalizeRfidUid(s.rfidUid || ''), normalizedInput) ||
         sameCardCode(normalizeRfidUid(String(s.nisn || '')), normalizedInput)
@@ -844,7 +882,7 @@ app.get('/api/attendance', async (req: Request, res: Response) => {
     const snapshot = await getDocs(q);
     const records: AttendanceDoc[] = [];
     snapshot.forEach((d) => {
-      records.push(d.data() as AttendanceDoc);
+      records.push({ ...(d.data() as AttendanceDoc), id: d.id });
     });
 
     res.json({
@@ -979,7 +1017,7 @@ app.get('/api/certificate/verify/:code', async (req: Request, res: Response) => 
     const snapshot = await getDocs(collection(db, 'assessments'));
     let matched: Record<string, unknown> | null = null;
     for (const d of snapshot.docs) {
-      const a = d.data() as Record<string, unknown>;
+      const a: Record<string, unknown> = { ...(d.data() as Record<string, unknown>), id: d.id };
       const expectedCode = `CERT-${String(a.nisn || '').trim()}-${String(a.assessmentDate || '').replace(/-/g, '')}`.toUpperCase();
       if (expectedCode === rawCode || String(a.id || '').toUpperCase() === rawCode) {
         matched = { ...a, certificateCode: expectedCode };
@@ -1003,7 +1041,7 @@ app.get('/api/assessments', async (req: Request, res: Response) => {
     const snapshot = await getDocs(collection(db, 'assessments'));
     let list: Record<string, unknown>[] = [];
     snapshot.forEach((d) => {
-      list.push(d.data() as Record<string, unknown>);
+      list.push({ ...(d.data() as Record<string, unknown>), id: d.id });
     });
 
     const nisParam = String(req.query.nis || req.query.nisn || '').trim();

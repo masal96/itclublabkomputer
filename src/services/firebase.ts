@@ -357,6 +357,7 @@ export async function saveStudentToFirestore(student: Student): Promise<void> {
       status: cleanStatus,
       position: student.position ? student.position.trim().slice(0, 120) : undefined,
     });
+    await markSeedMeta('students_meta');
     await setDoc(doc(db, 'students', cleanId), payload, { merge: true });
     console.log('[Firestore] Student saved successfully to server:', cleanId);
   } catch (err) {
@@ -474,8 +475,7 @@ export async function addAttendanceRecord(record: AttendanceRecord): Promise<voi
 
 export async function resetAttendanceInFirestore(): Promise<number> {
   try {
-    const attCol = collection(db, 'attendance');
-    const snapshot = await getDocs(attCol);
+    const snapshot = await fetchCollectionServerFirst('attendance');
 
     const docs = snapshot.docs;
     const chunkSize = 400;
@@ -518,10 +518,10 @@ export function subscribeToAttendanceRecords(
       q,
       (snapshot) => {
         if (!snapshot.empty || !snapshot.metadata.fromCache) {
-          const records: AttendanceRecord[] = [];
-          snapshot.forEach((d) => {
-            records.push(d.data() as AttendanceRecord);
-          });
+          const records: AttendanceRecord[] = snapshot.docs.map((d) => ({
+            ...(d.data() as AttendanceRecord),
+            id: d.id,
+          }));
           callback(records);
         }
       },
@@ -1215,11 +1215,7 @@ export async function getActivityRegistrationsFromFirestore(): Promise<ActivityR
   try {
     const q = query(collection(db, 'activity_registrations'), orderBy('createdAt', 'desc'), limit(200));
     const snapshot = await getDocs(q);
-    const list: ActivityRegistration[] = [];
-    snapshot.forEach((d) => {
-      list.push(d.data() as ActivityRegistration);
-    });
-    return list;
+    return snapshot.docs.map((d) => ({ ...(d.data() as ActivityRegistration), id: d.id }));
   } catch (err) {
     console.warn('[Firestore] Error fetching activity registrations:', err);
     return [];
@@ -1265,11 +1261,7 @@ export function subscribeToActivityRegistrations(
       q,
       (snapshot) => {
         if (!snapshot.empty || !snapshot.metadata.fromCache) {
-          const list: ActivityRegistration[] = [];
-          snapshot.forEach((d) => {
-            list.push(d.data() as ActivityRegistration);
-          });
-          callback(list);
+          callback(snapshot.docs.map((d) => ({ ...(d.data() as ActivityRegistration), id: d.id })));
         }
       },
       (error) => console.warn('[Firestore] Activity registrations subscription error:', error)
@@ -1407,7 +1399,7 @@ export function subscribeToTaskSubmissions(callback: (list: TaskSubmission[]) =>
       q,
       (snap) => {
         if (!snap.empty || !snap.metadata.fromCache) {
-          callback(snap.docs.map((d) => d.data() as TaskSubmission));
+          callback(snap.docs.map((d) => ({ ...(d.data() as TaskSubmission), id: d.id })));
         }
       },
       (err) => console.warn('[Firestore] Task submissions subscription error:', err)
@@ -1433,26 +1425,25 @@ export const INITIAL_ANNOUNCEMENTS: LabAnnouncement[] = [
   },
 ];
 
-export async function getOrSeedAnnouncements(): Promise<LabAnnouncement[]> {
+export async function getOrSeedAnnouncements(): Promise<LabAnnouncement[] | null> {
   try {
-    const snap = await getDocs(collection(db, 'announcements'));
+    const snap = await fetchCollectionServerFirst('announcements');
     if (!snap.empty) {
+      markSeedMeta('announcements_meta', { seededAt: new Date().toISOString() }).catch(() => {});
       return snap.docs
-        .map((d) => d.data() as LabAnnouncement)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        .map((d) => ({ ...(d.data() as LabAnnouncement), id: d.id }))
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     }
-    const metaRef = doc(db, 'settings', 'announcements_meta');
-    const metaSnap = await getDoc(metaRef);
-    if (metaSnap.exists()) return [];
+    if (await hasSeedMeta('announcements_meta')) return [];
 
     for (const ann of INITIAL_ANNOUNCEMENTS) {
       await setDoc(doc(db, 'announcements', ann.id), sanitizeForFirestore(ann));
     }
-    await setDoc(metaRef, { seeded: true, seededAt: new Date().toISOString() }, { merge: true });
+    await markSeedMeta('announcements_meta', { seededAt: new Date().toISOString() });
     return INITIAL_ANNOUNCEMENTS;
   } catch (err) {
     console.warn('[Firestore] Error fetching announcements:', err);
-    return INITIAL_ANNOUNCEMENTS;
+    return null;
   }
 }
 
@@ -1472,6 +1463,7 @@ export async function saveAnnouncementToFirestore(ann: LabAnnouncement): Promise
       authorName: ann.authorName ? ann.authorName.trim().slice(0, 120) : undefined,
       createdAt: (ann.createdAt || new Date().toISOString()).trim().slice(0, 64),
     });
+    await markSeedMeta('announcements_meta');
     await setDoc(doc(db, 'announcements', cleanId), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `announcements/${cleanId}`);
@@ -1480,6 +1472,7 @@ export async function saveAnnouncementToFirestore(ann: LabAnnouncement): Promise
 
 export async function deleteAnnouncementFromFirestore(id: string): Promise<void> {
   try {
+    await markSeedMeta('announcements_meta');
     await deleteDoc(doc(db, 'announcements', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `announcements/${id}`);
@@ -1493,7 +1486,7 @@ export function subscribeToAnnouncements(callback: (list: LabAnnouncement[]) => 
       q,
       (snap) => {
         if (!snap.empty || !snap.metadata.fromCache) {
-          callback(snap.docs.map((d) => d.data() as LabAnnouncement));
+          callback(snap.docs.map((d) => ({ ...(d.data() as LabAnnouncement), id: d.id })));
         }
       },
       (err) => console.warn('[Firestore] Announcements subscription error:', err)
@@ -1653,40 +1646,24 @@ export async function fetchActivityPostsFromServer(): Promise<ActivityPost[]> {
     12000,
     'Waktu sinkronisasi Cloud Firestore habis. Periksa koneksi internet Anda.'
   );
-  return sortActivityPosts(snap.docs.map((d) => d.data() as ActivityPost));
+  return sortActivityPosts(snap.docs.map((d) => ({ ...(d.data() as ActivityPost), id: d.id })));
 }
 
 export async function getOrSeedActivityPosts(): Promise<ActivityPost[] | null> {
   try {
-    let snap;
-    try {
-      snap = await withTimeout(
-        getDocsFromServer(collection(db, 'activity_posts')),
-        12000,
-        'Server fetch timeout'
-      );
-    } catch (serverErr) {
-      console.warn('[Firestore] Server fetch activity_posts failed, trying cache fallback:', serverErr);
-      snap = await getDocs(collection(db, 'activity_posts'));
-    }
+    const snap = await fetchCollectionServerFirst('activity_posts');
 
     if (!snap.empty) {
-      return sortActivityPosts(snap.docs.map((d) => d.data() as ActivityPost));
+      markSeedMeta('activity_posts_meta', { seededAt: new Date().toISOString() }).catch(() => {});
+      return sortActivityPosts(snap.docs.map((d) => ({ ...(d.data() as ActivityPost), id: d.id })));
     }
 
-    const metaRef = doc(db, 'settings', 'activity_posts_meta');
-    let metaSnap;
-    try {
-      metaSnap = await getDocFromServer(metaRef);
-    } catch {
-      metaSnap = await getDoc(metaRef);
-    }
-    if (metaSnap.exists()) return [];
+    if (await hasSeedMeta('activity_posts_meta')) return [];
 
     for (const post of INITIAL_ACTIVITY_POSTS) {
       await setDoc(doc(db, 'activity_posts', post.id), sanitizeForFirestore(post));
     }
-    await setDoc(metaRef, { seeded: true, seededAt: new Date().toISOString() }, { merge: true });
+    await markSeedMeta('activity_posts_meta', { seededAt: new Date().toISOString() });
     return sortActivityPosts(INITIAL_ACTIVITY_POSTS);
   } catch (err) {
     console.warn('[Firestore] Error fetching activity posts:', err);
@@ -1740,6 +1717,7 @@ export async function saveActivityPostToFirestore(post: ActivityPost): Promise<A
   const docRef = doc(db, 'activity_posts', cleanId);
 
   try {
+    await markSeedMeta('activity_posts_meta');
     await withTimeout(
       setDoc(docRef, payload),
       15000,
@@ -1757,7 +1735,7 @@ export async function saveActivityPostToFirestore(post: ActivityPost): Promise<A
       throw new Error('Dokumen tidak ditemukan di server Cloud Firestore setelah disimpan.');
     }
 
-    return serverCheck.data() as ActivityPost;
+    return { ...(serverCheck.data() as ActivityPost), id: serverCheck.id };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `activity_posts/${cleanId}`);
   }
@@ -1765,6 +1743,7 @@ export async function saveActivityPostToFirestore(post: ActivityPost): Promise<A
 
 export async function deleteActivityPostFromFirestore(id: string): Promise<void> {
   try {
+    await markSeedMeta('activity_posts_meta');
     await withTimeout(
       deleteDoc(doc(db, 'activity_posts', id)),
       15000,
@@ -1784,7 +1763,7 @@ export function subscribeToActivityPosts(
       col,
       (snap) => {
         if (!snap.metadata.fromCache || !snap.empty) {
-          callback(sortActivityPosts(snap.docs.map((d) => d.data() as ActivityPost)));
+          callback(sortActivityPosts(snap.docs.map((d) => ({ ...(d.data() as ActivityPost), id: d.id }))));
         }
       },
       (err) => console.warn('[Firestore] Activity posts subscription error:', err)
@@ -1820,7 +1799,7 @@ export async function fetchKasMeetingsFromServer(): Promise<KasMeeting[]> {
       12000,
       'Waktu sinkronisasi data pertemuan kas habis.'
     );
-    return sortKasMeetings(snap.docs.map((d) => d.data() as KasMeeting));
+    return sortKasMeetings(snap.docs.map((d) => ({ ...(d.data() as KasMeeting), id: d.id })));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'kas_meetings');
   }
@@ -1890,7 +1869,7 @@ export function subscribeToKasMeetings(
       collection(db, 'kas_meetings'),
       (snap) => {
         if (!snap.metadata.fromCache || !snap.empty) {
-          callback(sortKasMeetings(snap.docs.map((d) => d.data() as KasMeeting)));
+          callback(sortKasMeetings(snap.docs.map((d) => ({ ...(d.data() as KasMeeting), id: d.id }))));
         }
       },
       (err) => {
@@ -1911,7 +1890,7 @@ export async function fetchKasPaymentsFromServer(): Promise<KasPayment[]> {
       12000,
       'Waktu sinkronisasi pembayaran kas habis.'
     );
-    return snap.docs.map((d) => d.data() as KasPayment);
+    return snap.docs.map((d) => ({ ...(d.data() as KasPayment), id: d.id }));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'kas_payments');
   }
@@ -2008,7 +1987,7 @@ export function subscribeToKasPayments(
       collection(db, 'kas_payments'),
       (snap) => {
         if (!snap.metadata.fromCache || !snap.empty) {
-          callback(snap.docs.map((d) => d.data() as KasPayment));
+          callback(snap.docs.map((d) => ({ ...(d.data() as KasPayment), id: d.id })));
         }
       },
       (err) => {
@@ -2029,7 +2008,7 @@ export async function fetchKasExpensesFromServer(): Promise<KasExpense[]> {
       12000,
       'Waktu sinkronisasi pengeluaran kas habis.'
     );
-    return sortKasExpenses(snap.docs.map((d) => d.data() as KasExpense));
+    return sortKasExpenses(snap.docs.map((d) => ({ ...(d.data() as KasExpense), id: d.id })));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'kas_expenses');
   }
@@ -2082,7 +2061,7 @@ export function subscribeToKasExpenses(
       collection(db, 'kas_expenses'),
       (snap) => {
         if (!snap.metadata.fromCache || !snap.empty) {
-          callback(sortKasExpenses(snap.docs.map((d) => d.data() as KasExpense)));
+          callback(sortKasExpenses(snap.docs.map((d) => ({ ...(d.data() as KasExpense), id: d.id }))));
         }
       },
       (err) => {

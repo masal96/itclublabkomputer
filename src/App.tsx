@@ -103,7 +103,6 @@ import {
   saveTaskSubmissionToFirestore,
   deleteTaskSubmissionFromFirestore,
   subscribeToTaskSubmissions,
-  INITIAL_ANNOUNCEMENTS,
   getOrSeedAnnouncements,
   saveAnnouncementToFirestore,
   deleteAnnouncementFromFirestore,
@@ -134,6 +133,14 @@ import {
   subscribeToKasExpenses,
 } from './services/firebase';
 import { getWhatsAppConfig, saveWhatsAppConfig } from './utils/whatsapp';
+
+function safeSetLocalStorage(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+  } catch {
+    // Ignore QuotaExceededError or private-mode storage limits
+  }
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('beranda');
@@ -247,8 +254,19 @@ export default function App() {
   // Task Submissions
   const [taskSubmissions, setTaskSubmissions] = useState<TaskSubmission[]>([]);
 
-  // Lab Announcements
-  const [announcements, setAnnouncements] = useState<LabAnnouncement[]>(INITIAL_ANNOUNCEMENTS);
+  // Lab Announcements (loaded from cache or live Cloud Firestore)
+  const [announcements, setAnnouncements] = useState<LabAnnouncement[]>(() => {
+    try {
+      const saved = localStorage.getItem('itclub_announcements');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore invalid cache
+    }
+    return [];
+  });
 
   // Activity Posts & IT Club Information Feed (loaded live from Cloud Firestore, never masked by demo data on fresh devices)
   const [activityPosts, setActivityPosts] = useState<ActivityPost[]>(() => {
@@ -297,45 +315,45 @@ export default function App() {
     coachEmail: 'dwiambalaziz@gmail.com',
   });
 
-  // Save changes to localStorage
+  // Save changes to localStorage safely (never crashes on QuotaExceededError)
   useEffect(() => {
-    localStorage.setItem('itclub_admin', JSON.stringify(admin));
+    safeSetLocalStorage('itclub_admin', admin);
   }, [admin]);
 
   useEffect(() => {
-    localStorage.setItem('itclub_students', JSON.stringify(students));
+    safeSetLocalStorage('itclub_students', students);
   }, [students]);
 
   useEffect(() => {
-    localStorage.setItem('itclub_attendance', JSON.stringify(attendanceRecords));
+    safeSetLocalStorage('itclub_attendance', attendanceRecords);
   }, [attendanceRecords]);
 
   useEffect(() => {
-    localStorage.setItem('itclub_schedule', JSON.stringify(scheduleList));
+    safeSetLocalStorage('itclub_schedule', scheduleList);
   }, [scheduleList]);
 
   useEffect(() => {
-    localStorage.setItem('itclub_portfolio', JSON.stringify(portfolioList));
+    safeSetLocalStorage('itclub_portfolio', portfolioList);
   }, [portfolioList]);
 
   useEffect(() => {
-    localStorage.setItem('itclub_activities', JSON.stringify(activityList));
+    safeSetLocalStorage('itclub_activities', activityList);
   }, [activityList]);
 
   useEffect(() => {
-    localStorage.setItem('itclub_assessments', JSON.stringify(assessments));
+    safeSetLocalStorage('itclub_assessments', assessments);
   }, [assessments]);
 
   useEffect(() => {
-    localStorage.setItem('itclub_modules', JSON.stringify(learningModules));
+    safeSetLocalStorage('itclub_modules', learningModules);
   }, [learningModules]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('itclub_activity_posts', JSON.stringify(activityPosts));
-    } catch {
-      // ignore localStorage quota error when posts contain large photos
-    }
+    safeSetLocalStorage('itclub_announcements', announcements);
+  }, [announcements]);
+
+  useEffect(() => {
+    safeSetLocalStorage('itclub_activity_posts', activityPosts);
   }, [activityPosts]);
 
   // Synchronize with Firebase Firestore Server
@@ -798,7 +816,7 @@ export default function App() {
     }
     const deletedCount = await resetAttendanceInFirestore();
     setAttendanceRecords([]);
-    localStorage.setItem('itclub_attendance', JSON.stringify([]));
+    safeSetLocalStorage('itclub_attendance', []);
     return deletedCount;
   };
 
@@ -833,7 +851,7 @@ export default function App() {
     setScheduleList(nextList);
     try {
       await deleteScheduleFromFirestore(id);
-      localStorage.setItem('itclub_schedule', JSON.stringify(nextList));
+      safeSetLocalStorage('itclub_schedule', nextList);
     } catch (err) {
       setScheduleList(snapshot);
       console.error('Error deleting schedule from Firestore:', err);
@@ -847,7 +865,7 @@ export default function App() {
     }
     const deletedCount = await resetSchedulesInFirestore();
     setScheduleList([]);
-    localStorage.setItem('itclub_schedule', JSON.stringify([]));
+    safeSetLocalStorage('itclub_schedule', []);
     return deletedCount;
   };
 
@@ -956,7 +974,7 @@ export default function App() {
     setAssessments(nextList);
     try {
       await deleteAssessmentFromFirestore(id);
-      localStorage.setItem('itclub_assessments', JSON.stringify(nextList));
+      safeSetLocalStorage('itclub_assessments', nextList);
     } catch (err) {
       setAssessments(snapshot);
       console.error('Error deleting assessment from Firestore:', err);
@@ -970,7 +988,7 @@ export default function App() {
     }
     const deletedCount = await resetAssessmentsInFirestore();
     setAssessments([]);
-    localStorage.setItem('itclub_assessments', JSON.stringify([]));
+    safeSetLocalStorage('itclub_assessments', []);
     return deletedCount;
   };
 
@@ -1143,6 +1161,14 @@ export default function App() {
   const isStaffAuthorized =
     admin.isAuthenticated && (admin.role === 'guru_admin' || admin.role === 'pengurus');
   const isPembinaAuthorized = admin.isAuthenticated && admin.role === 'guru_admin';
+
+  // Ensure protected tabs never render blank if an auth session expires or role changes
+  useEffect(() => {
+    const isStaffTab = activeTab === 'absensi' || activeTab === 'kartu' || activeTab === 'anggota';
+    if ((isStaffTab && !isStaffAuthorized) || (activeTab === 'kas' && !isPembinaAuthorized)) {
+      setActiveTab('beranda');
+    }
+  }, [activeTab, isStaffAuthorized, isPembinaAuthorized]);
 
   const handleNavigateTab = (tab: string) => {
     if ((tab === 'absensi' || tab === 'kartu' || tab === 'anggota') && !isStaffAuthorized) {

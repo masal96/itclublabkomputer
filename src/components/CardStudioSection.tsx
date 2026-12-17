@@ -465,6 +465,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
 
   // Download High-Res PNG
   const handleDownloadCard = async (side: 'front' | 'back' | 'both') => {
+    if (!selectedStudent) return;
     setIsDownloading(true);
     setDownloadSuccess(null);
 
@@ -1240,6 +1241,15 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
           <div className="flex flex-col items-center justify-center p-6 sm:p-10 rounded-3xl bg-slate-950/80 border border-slate-800/80">
             
             {/* PHYSICAL ID CARD MOCKUP */}
+            {!selectedStudent ? (
+              <div className="w-full max-w-[480px] aspect-[1.586/1] rounded-2xl p-6 border border-dashed border-slate-700 bg-slate-900/50 flex flex-col items-center justify-center text-center gap-2">
+                <CreditCard className="w-8 h-8 text-slate-500" />
+                <p className="text-sm font-bold text-slate-300">Belum Ada Kartu Anggota Dipilih</p>
+                <p className="text-xs text-slate-500 max-w-xs">
+                  Tambahkan siswa baru terlebih dahulu untuk melihat pratinjau, mencetak, atau mengunduh kartu anggota.
+                </p>
+              </div>
+            ) : (
             <div className="relative w-full max-w-[480px] aspect-[1.586/1] rounded-2xl p-6 shadow-2xl transition-all duration-500 select-none overflow-hidden border border-cyan-500/40 bg-gradient-to-br from-[#0c1322] via-[#080d19] to-[#120e24]">
               
               {/* Card Holographic Watermark / Circuit Lines */}
@@ -1356,7 +1366,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
                     </div>
 
                     <div className="text-slate-400">
-                      ID: #{selectedStudent?.id.toUpperCase()}
+                      ID: #{selectedStudent?.id?.toUpperCase() || '-'}
                     </div>
                   </div>
 
@@ -1418,6 +1428,7 @@ export const CardStudioSection: React.FC<CardStudioSectionProps> = ({
               )}
 
             </div>
+            )}
 
             {/* Quick Action Buttons for currently selected card */}
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3 no-print">

@@ -41,9 +41,10 @@
         "sessionTitle": { "type": "string" },
         "notes": { "type": "string" },
         "parentPhone": { "type": "string" },
-        "waSent": { "type": "boolean" }
+        "waSent": { "type": "boolean" },
+        "isPembina": { "type": "boolean" }
       },
-      "required": ["id", "timestamp", "studentId", "studentName", "class", "nisn", "division", "method", "status", "tapType"]
+      "required": ["id", "timestamp", "studentId", "studentName", "method", "status"]
     },
     "ScheduleItem": {
       "title": "ScheduleItem",
@@ -196,13 +197,13 @@
         "lessons": { "type": "number" },
         "description": { "type": "string", "maxLength": 2000 },
         "syllabus": { "type": "array" },
-        "starterCode": { "type": "string", "maxLength": 10000 },
+        "starterCode": { "type": "string", "maxLength": 12000 },
         "starterLanguage": { "type": "string" },
         "pdfUrl": { "type": "string", "maxLength": 500 },
         "videoUrl": { "type": "string", "maxLength": 500 },
         "updatedAt": { "type": "string" }
       },
-      "required": ["id", "title", "track", "level", "duration", "lessons", "description", "syllabus"]
+      "required": ["id", "title", "track", "level", "description", "syllabus"]
     },
     "TaskSubmission": {
       "title": "TaskSubmission",
@@ -223,7 +224,7 @@
         "score": { "type": "number" },
         "submittedAt": { "type": "string" }
       },
-      "required": ["id", "moduleId", "moduleTitle", "studentName", "nisn", "studentClass", "division", "projectUrl", "status", "submittedAt"]
+      "required": ["id", "moduleId", "studentName", "nisn", "projectUrl", "status"]
     },
     "LabAnnouncement": {
       "title": "LabAnnouncement",
@@ -238,7 +239,7 @@
         "authorName": { "type": "string" },
         "createdAt": { "type": "string" }
       },
-      "required": ["id", "title", "content", "priority", "active", "authorName", "createdAt"]
+      "required": ["id", "title", "content", "priority", "active"]
     },
     "StaffRoleEntry": {
       "title": "StaffRoleEntry",
@@ -251,7 +252,7 @@
         "addedBy": { "type": "string" },
         "createdAt": { "type": "string" }
       },
-      "required": ["email", "name", "role", "addedBy", "createdAt"]
+      "required": ["email", "name", "role"]
     },
     "ActivityPost": {
       "title": "ActivityPost",

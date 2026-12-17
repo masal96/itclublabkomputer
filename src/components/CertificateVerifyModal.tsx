@@ -38,8 +38,8 @@ export const CertificateVerifyModal: React.FC<CertificateVerifyModalProps> = ({
 
     // 1. Check live local assessments first
     const localHit = assessments.find((a) => {
-      const expected = `CERT-${a.nisn}-${a.assessmentDate.replace(/-/g, '')}`.toUpperCase();
-      return expected === clean || a.id.toUpperCase() === clean;
+      const expected = `CERT-${(a.nisn || '').trim()}-${(a.assessmentDate || '').replace(/-/g, '')}`.toUpperCase();
+      return expected === clean || (a.id || '').toUpperCase() === clean;
     });
 
     if (localHit) {
@@ -135,7 +135,7 @@ export const CertificateVerifyModal: React.FC<CertificateVerifyModalProps> = ({
               <div>
                 <div className="text-sm font-extrabold">SERTIFIKAT RESMI TERVERIFIKASI</div>
                 <div className="text-[11px] font-mono text-emerald-200/80">
-                  NO. REG: CERT-{matchedReport.nisn}-{matchedReport.assessmentDate.replace(/-/g, '')}
+                  NO. REG: CERT-{(matchedReport.nisn || '').trim()}-{(matchedReport.assessmentDate || '').replace(/-/g, '')}
                 </div>
               </div>
             </div>

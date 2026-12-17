@@ -130,12 +130,12 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
     setFormTitle(item.title);
     setFormCategory(item.category);
     setFormDesc(item.description);
-    setFormAuthors(item.studentAuthors.join(', '));
-    setFormClass(item.gradeClass);
-    setFormImageUrl(item.imageUrl);
+    setFormAuthors((Array.isArray(item.studentAuthors) ? item.studentAuthors : []).join(', '));
+    setFormClass(item.gradeClass || '');
+    setFormImageUrl(item.imageUrl || '');
     setFormDemoUrl(normalizeExternalUrl(item.demoUrl) || '');
     setFormGithubUrl(normalizeExternalUrl(item.githubUrl) || '');
-    setFormTags(item.techTags.join(', '));
+    setFormTags((Array.isArray(item.techTags) ? item.techTags : []).join(', '));
     setShowFormModal(true);
   };
 
@@ -323,7 +323,7 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
 
                   {/* Tech Tags */}
                   <div className="flex flex-wrap gap-1.5 mb-3">
-                    {item.techTags.slice(0, 3).map((tag, idx) => (
+                    {(Array.isArray(item.techTags) ? item.techTags : []).slice(0, 3).map((tag, idx) => (
                       <span
                         key={idx}
                         className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-900 text-slate-300 border border-slate-800"
@@ -331,9 +331,9 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
                         {tag}
                       </span>
                     ))}
-                    {item.techTags.length > 3 && (
+                    {(Array.isArray(item.techTags) ? item.techTags : []).length > 3 && (
                       <span className="text-[10px] font-mono text-slate-500 self-center">
-                        +{item.techTags.length - 3}
+                        +{(Array.isArray(item.techTags) ? item.techTags : []).length - 3}
                       </span>
                     )}
                   </div>
@@ -360,7 +360,7 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
               <div className="px-5 py-3.5 bg-[#080d1a] border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0 pr-2">
                   <div className="text-[11px] font-medium text-slate-200 truncate">
-                    {item.studentAuthors.join(', ')}
+                    {(Array.isArray(item.studentAuthors) ? item.studentAuthors : []).join(', ')}
                   </div>
                   <div className="text-[10px] text-slate-500 font-mono">
                     {item.gradeClass}
@@ -474,14 +474,14 @@ export const PortofolioSection: React.FC<PortofolioSectionProps> = ({
                 <Users className="w-4 h-4 text-teal-400" />
                 <span className="text-slate-400">Kreator / Tim Siswa:</span>
                 <span className="text-white font-semibold">
-                  {activeModalItem.studentAuthors.join(', ')} ({activeModalItem.gradeClass})
+                  {(Array.isArray(activeModalItem.studentAuthors) ? activeModalItem.studentAuthors : []).join(', ')} ({activeModalItem.gradeClass || '-'})
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <Tag className="w-4 h-4 text-cyan-400" />
                 <span className="text-slate-400 mr-1">Teknologi &amp; Tools:</span>
-                {activeModalItem.techTags.map((tag, i) => (
+                {(Array.isArray(activeModalItem.techTags) ? activeModalItem.techTags : []).map((tag, i) => (
                   <span
                     key={i}
                     className="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-900 text-cyan-200 border border-cyan-900/60"

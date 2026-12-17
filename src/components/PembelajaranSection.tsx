@@ -354,7 +354,7 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
                     Topik Bahasan Utama:
                   </span>
                   <div className="space-y-1.5">
-                    {mod.syllabus.slice(0, 3).map((syl, i) => (
+                    {(Array.isArray(mod.syllabus) ? mod.syllabus : []).slice(0, 3).map((syl, i) => (
                       <div key={i} className="flex items-start gap-2 text-xs text-slate-400">
                         <CheckCircle2 className="w-3.5 h-3.5 text-teal-400 shrink-0 mt-0.5" />
                         <span>{syl}</span>
@@ -475,7 +475,7 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
 
                   <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] font-mono text-slate-500">
-                      {new Date(sub.submittedAt).toLocaleString('id-ID')}
+                      {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString('id-ID') : '-'}
                     </span>
 
                     {admin.isAuthenticated && (
@@ -548,7 +548,7 @@ export const PembelajaranSection: React.FC<PembelajaranSectionProps> = ({
                 Silabus Modul ({activeModule.lessons} Pertemuan)
               </h4>
               <div className="space-y-2">
-                {activeModule.syllabus.map((item, idx) => (
+                {(Array.isArray(activeModule.syllabus) ? activeModule.syllabus : []).map((item, idx) => (
                   <div
                     key={idx}
                     className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-start gap-3"

@@ -763,7 +763,7 @@ export const KegiatanSection: React.FC<KegiatanSectionProps> = ({
                       <div
                         className="h-full bg-gradient-to-r from-cyan-400 to-teal-400 rounded-full transition-all duration-300"
                         style={{
-                          width: `${Math.min(100, (currentCount / act.maxParticipants) * 100)}%`,
+                          width: `${Math.min(100, (currentCount / Math.max(1, act.maxParticipants || 1)) * 100)}%`,
                         }}
                       />
                     </div>
