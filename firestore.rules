@@ -356,7 +356,20 @@ service cloud.firestore {
     }
 
     function isAllowedSettingId(settingId) {
-      return settingId in ['whatsapp', 'pembina_card', 'coach_contact', 'attendance_meta', 'announcements_meta', 'activity_posts_meta'];
+      return settingId in [
+        'whatsapp',
+        'pembina_card',
+        'coach_contact',
+        'attendance_meta',
+        'announcements_meta',
+        'activity_posts_meta',
+        'schedules_meta',
+        'assessments_meta',
+        'students_meta',
+        'portfolios_meta',
+        'activities_meta',
+        'learning_modules_meta'
+      ];
     }
 
     function isValidSetting(settingId, d) {
@@ -393,7 +406,17 @@ service cloud.firestore {
         isOptionalString(d, 'id', 40) &&
         isOptionalString(d, 'updatedAt', 64)
       ) || (
-        (settingId == 'attendance_meta' || settingId == 'announcements_meta' || settingId == 'activity_posts_meta') &&
+        (
+          settingId == 'attendance_meta' ||
+          settingId == 'announcements_meta' ||
+          settingId == 'activity_posts_meta' ||
+          settingId == 'schedules_meta' ||
+          settingId == 'assessments_meta' ||
+          settingId == 'students_meta' ||
+          settingId == 'portfolios_meta' ||
+          settingId == 'activities_meta' ||
+          settingId == 'learning_modules_meta'
+        ) &&
         d.keys().hasOnly(['seeded', 'seededAt', 'lastResetAt', 'deletedCount']) &&
         isOptionalBool(d, 'seeded') &&
         isOptionalString(d, 'seededAt', 64) &&

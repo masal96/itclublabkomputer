@@ -47,6 +47,7 @@ interface PenilaianSectionProps {
   onAddAssessment: (assessment: StudentAssessment) => Promise<void> | void;
   onUpdateAssessment: (assessment: StudentAssessment) => Promise<void> | void;
   onDeleteAssessment: (id: string) => Promise<void> | void;
+  onResetAssessments?: () => Promise<number>;
   onOpenAdminModal: () => void;
   onOpenVerifyCert?: () => void;
 }
@@ -131,6 +132,7 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
   onAddAssessment,
   onUpdateAssessment,
   onDeleteAssessment,
+  onResetAssessments,
   onOpenAdminModal,
   onOpenVerifyCert,
 }) => {
@@ -138,13 +140,19 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
   const [viewMode, setViewMode] = useState<'parent' | 'teacher'>(
     admin.isAuthenticated && admin.role === 'guru_admin' ? 'teacher' : 'parent'
   );
+  const [userSwitchedMode, setUserSwitchedMode] = useState<boolean>(false);
 
-  // Sync default mode when admin logs out or role is pengurus
+  // Sync mode on auth state changes (auto-open teacher view on Pembina login unless user chose parent preview)
   useEffect(() => {
-    if ((!admin.isAuthenticated || admin.role !== 'guru_admin') && viewMode === 'teacher') {
-      setViewMode('parent');
+    if (!admin.isAuthenticated || admin.role !== 'guru_admin') {
+      setUserSwitchedMode(false);
+      if (viewMode === 'teacher') {
+        setViewMode('parent');
+      }
+    } else if (!userSwitchedMode && viewMode !== 'teacher') {
+      setViewMode('teacher');
     }
-  }, [admin.isAuthenticated, admin.role, viewMode]);
+  }, [admin.isAuthenticated, admin.role, viewMode, userSwitchedMode]);
 
   // Parent portal search & selection
   const [parentSearch, setParentSearch] = useState<string>('');
@@ -159,6 +167,9 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
 
   // Inline delete confirm state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmResetAll, setConfirmResetAll] = useState<boolean>(false);
+  const [isResetting, setIsResetting] = useState<boolean>(false);
 
   // Toast / status banner for WhatsApp & Save feedback
   const [feedback, setFeedback] = useState<{
@@ -250,16 +261,17 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
     ctx.font = 'bold 64px sans-serif';
     ctx.fillText('SERTIFIKAT KOMPETENSI', 800, 245);
 
+    const cleanDate = (report.assessmentDate || '').trim();
     ctx.fillStyle = '#94a3b8';
     ctx.font = '24px monospace';
-    ctx.fillText(`NO. REG: CERT-${report.nisn}-${report.assessmentDate.replace(/-/g, '')}`, 800, 292);
+    ctx.fillText(`NO. REG: CERT-${report.nisn}-${cleanDate.replace(/-/g, '')}`, 800, 292);
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '26px sans-serif';
     ctx.fillText('Diberikan dengan bangga kepada:', 800, 380);
 
     // Student Name (auto-fit font size for long names)
-    const upperName = report.studentName.toUpperCase();
+    const upperName = (report.studentName || 'ANGGOTA IT CLUB').toUpperCase();
     let nameFontSize = 58;
     ctx.font = `bold ${nameFontSize}px sans-serif`;
     while (ctx.measureText(upperName).width > 1220 && nameFontSize > 36) {
@@ -282,7 +294,7 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
     // Student Identity
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '26px sans-serif';
-    ctx.fillText(`NIS: ${report.nisn}   ·   ${report.class}`, 800, 535);
+    ctx.fillText(`NIS: ${report.nisn || '-'}   ·   ${report.class || '-'}`, 800, 535);
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '25px sans-serif';
@@ -290,12 +302,12 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
 
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 38px sans-serif';
-    ctx.fillText(report.division, 800, 665, 1300);
+    ctx.fillText(report.division || 'IT Club', 800, 665, 1300);
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '23px sans-serif';
     ctx.fillText(
-      `${report.period}  |  Karya Utama: ${report.projectTitle || '-'}`,
+      `${report.period || 'Periode Aktif'}  |  Karya Utama: ${report.projectTitle || '-'}`,
       800,
       718,
       1340
@@ -346,10 +358,10 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
     ctx.fillText('Tanggal Evaluasi', 160, 935);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 24px monospace';
-    ctx.fillText(report.assessmentDate, 160, 975);
+    ctx.fillText(cleanDate || '-', 160, 975);
 
     // Center QR Code for E-Certificate Authenticity Verification
-    const certCode = `CERT-${report.nisn}-${report.assessmentDate.replace(/-/g, '')}`;
+    const certCode = `CERT-${report.nisn}-${cleanDate.replace(/-/g, '')}`;
     const verifyUrl = `${window.location.origin}/?verify=${encodeURIComponent(certCode)}`;
     try {
       const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
@@ -426,10 +438,10 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
     if (!q) return visibleForParent;
     return visibleForParent.filter(
       (a) =>
-        a.nisn.toLowerCase().includes(q) ||
-        a.studentName.toLowerCase().includes(q) ||
-        a.class.toLowerCase().includes(q) ||
-        a.division.toLowerCase().includes(q)
+        (a.nisn || '').toLowerCase().includes(q) ||
+        (a.studentName || '').toLowerCase().includes(q) ||
+        (a.class || '').toLowerCase().includes(q) ||
+        (a.division || '').toLowerCase().includes(q)
     );
   }, [visibleForParent, parentSearch]);
 
@@ -475,7 +487,7 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
     const total = assessments.length;
     const avg =
       total > 0
-        ? Math.round(assessments.reduce((acc, a) => acc + a.finalScore, 0) / total)
+        ? Math.round(assessments.reduce((acc, a) => acc + Number(a.finalScore || 0), 0) / total)
         : 0;
     const gradeACount = assessments.filter((a) => a.grade === 'A').length;
     const publishedCount = assessments.filter((a) => a.published).length;
@@ -487,11 +499,11 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
     return assessments.filter((a) => {
       const matchQuery =
         !q ||
-        a.studentName.toLowerCase().includes(q) ||
-        a.nisn.toLowerCase().includes(q) ||
-        a.projectTitle.toLowerCase().includes(q);
-      const matchDivision = filterDivision === 'Semua' || a.division === filterDivision;
-      const matchPeriod = filterPeriod === 'Semua' || a.period === filterPeriod;
+        (a.studentName || '').toLowerCase().includes(q) ||
+        (a.nisn || '').toLowerCase().includes(q) ||
+        (a.projectTitle || '').toLowerCase().includes(q);
+      const matchDivision = filterDivision === 'Semua' || (a.division || '') === filterDivision;
+      const matchPeriod = filterPeriod === 'Semua' || (a.period || '') === filterPeriod;
       const matchStatus =
         filterStatus === 'all' ||
         (filterStatus === 'published' && a.published) ||
@@ -519,7 +531,7 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
     setFormProjectTitle('');
     setFormCoachNotes('');
     setFormRecommendation('');
-    setFormInstructor(admin.name || 'Hendra Pratama, S.Kom');
+    setFormInstructor(admin.name || 'Dwi Ambal Aziz, S.Kom., Gr.');
     setFormPublished(true);
     setFormSendWaOnSave(false);
     setModalOpen(true);
@@ -527,18 +539,18 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
 
   const openEditModal = (a: StudentAssessment) => {
     setEditingId(a.id);
-    setFormStudentId(a.studentId);
-    setFormPeriod(a.period);
-    setFormDate(a.assessmentDate);
-    setFormAttendance(a.attendanceScore);
-    setFormMaterial(a.materialScore);
-    setFormPractice(a.practiceScore);
-    setFormCreativity(a.creativityScore);
-    setFormProjectTitle(a.projectTitle);
-    setFormCoachNotes(a.coachNotes);
-    setFormRecommendation(a.recommendation);
-    setFormInstructor(a.instructorName);
-    setFormPublished(a.published);
+    setFormStudentId(a.studentId || '');
+    setFormPeriod(a.period || PERIOD_OPTIONS[0]);
+    setFormDate(a.assessmentDate || new Date().toISOString().split('T')[0]);
+    setFormAttendance(Number(a.attendanceScore ?? a.finalScore ?? 85));
+    setFormMaterial(Number(a.materialScore ?? a.finalScore ?? 85));
+    setFormPractice(Number(a.practiceScore ?? a.finalScore ?? 85));
+    setFormCreativity(Number(a.creativityScore ?? a.finalScore ?? 85));
+    setFormProjectTitle(a.projectTitle || '');
+    setFormCoachNotes(a.coachNotes || '');
+    setFormRecommendation(a.recommendation || '');
+    setFormInstructor(a.instructorName || admin.name || 'Pembina IT Club');
+    setFormPublished(a.published !== false);
     setFormSendWaOnSave(false);
     setModalOpen(true);
   };
@@ -716,19 +728,19 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
       'Status Publikasi',
     ];
     const rows = filteredTeacherAssessments.map((a) => [
-      a.nisn,
-      `"${a.studentName.replace(/"/g, '""')}"`,
-      `"${a.class.replace(/"/g, '""')}"`,
-      `"${a.division}"`,
-      `"${a.period}"`,
-      a.assessmentDate,
-      a.attendanceScore,
-      a.materialScore,
-      a.practiceScore,
-      a.creativityScore,
-      a.finalScore,
-      a.grade,
-      `"${a.predicate}"`,
+      a.nisn || '',
+      `"${(a.studentName || '').replace(/"/g, '""')}"`,
+      `"${(a.class || '').replace(/"/g, '""')}"`,
+      `"${a.division || ''}"`,
+      `"${a.period || ''}"`,
+      a.assessmentDate || '',
+      a.attendanceScore ?? 0,
+      a.materialScore ?? 0,
+      a.practiceScore ?? 0,
+      a.creativityScore ?? 0,
+      a.finalScore ?? 0,
+      a.grade || 'A',
+      `"${a.predicate || ''}"`,
       `"${(a.projectTitle || '').replace(/"/g, '""')}"`,
       `"${(a.coachNotes || '').replace(/"/g, '""')}"`,
       a.published ? 'Tampil ke Wali' : 'Draft',
@@ -768,7 +780,10 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
           <div className="inline-flex p-1 rounded-xl bg-[#0b1120] border border-slate-800">
             <button
               type="button"
-              onClick={() => setViewMode('parent')}
+              onClick={() => {
+                setUserSwitchedMode(true);
+                setViewMode('parent');
+              }}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 whitespace-nowrap ${
                 viewMode === 'parent'
                   ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
@@ -782,7 +797,10 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
             {admin.isAuthenticated && admin.role === 'guru_admin' ? (
               <button
                 type="button"
-                onClick={() => setViewMode('teacher')}
+                onClick={() => {
+                  setUserSwitchedMode(false);
+                  setViewMode('teacher');
+                }}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 whitespace-nowrap ${
                   viewMode === 'teacher'
                     ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
@@ -1069,25 +1087,25 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
                         {
                           title: 'Kehadiran & Disiplin',
                           weight: 'Bobot 20%',
-                          score: activeReport.attendanceScore,
+                          score: Number(activeReport.attendanceScore ?? activeReport.finalScore ?? 0),
                           desc: 'Ketepatan waktu presensi RFID/QR dan tata tertib lab komputer.',
                         },
                         {
                           title: 'Pemahaman Materi & Logika',
                           weight: 'Bobot 25%',
-                          score: activeReport.materialScore,
+                          score: Number(activeReport.materialScore ?? activeReport.finalScore ?? 0),
                           desc: 'Penguasaan konsep teori, algoritma, dan struktur modul divisi.',
                         },
                         {
                           title: 'Praktikum & Karya Proyek',
                           weight: 'Bobot 35%',
-                          score: activeReport.practiceScore,
+                          score: Number(activeReport.practiceScore ?? activeReport.finalScore ?? 0),
                           desc: 'Kualitas implementasi teknis, kerapian karya, dan penyelesaian tugas.',
                         },
                         {
                           title: 'Kreativitas & Kolaborasi',
                           weight: 'Bobot 20%',
-                          score: activeReport.creativityScore,
+                          score: Number(activeReport.creativityScore ?? activeReport.finalScore ?? 0),
                           desc: 'Inisiatif inovasi, problem solving, dan kerjasama dalam tim club.',
                         },
                       ].map((metric) => {
@@ -1353,7 +1371,17 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
               </select>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onResetAssessments && assessments.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetAll(true)}
+                  className="px-3.5 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-xs font-bold text-rose-200 transition-colors flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus Semua Nilai
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleExportCsv}
@@ -1372,6 +1400,57 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
               </button>
             </div>
           </div>
+
+          {confirmResetAll && (
+            <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-xs text-rose-100">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>
+                  Hapus seluruh <strong>{assessments.length} data penilaian</strong> dari Cloud Firestore? Data contoh lama tidak akan muncul kembali setelah dihapus.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isResetting}
+                  onClick={() => setConfirmResetAll(false)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-slate-300 text-xs font-semibold hover:text-white"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isResetting}
+                  onClick={async () => {
+                    if (!onResetAssessments) return;
+                    setIsResetting(true);
+                    try {
+                      const deletedCount = await onResetAssessments();
+                      setConfirmResetAll(false);
+                      setSelectedAssessmentId('');
+                      setFeedback({
+                        type: 'info',
+                        text: `Berhasil menghapus ${deletedCount} data penilaian dari Cloud Firestore. Data lama tidak akan muncul kembali.`,
+                      });
+                    } catch (err) {
+                      setFeedback({
+                        type: 'error',
+                        text:
+                          err instanceof Error
+                            ? err.message
+                            : 'Gagal menghapus seluruh data penilaian dari Cloud Firestore.',
+                      });
+                    } finally {
+                      setIsResetting(false);
+                    }
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {isResetting ? 'Menghapus...' : 'Ya, Hapus Semua'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Assessment Table */}
           <div className="rounded-2xl bg-[#0b1120] border border-slate-800 overflow-hidden">
@@ -1416,8 +1495,8 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
                             </div>
                           </td>
                           <td className="py-3.5 px-4 text-center font-mono tabular-nums text-slate-300">
-                            {item.attendanceScore} / {item.materialScore} / {item.practiceScore} /{' '}
-                            {item.creativityScore}
+                            {item.attendanceScore ?? 0} / {item.materialScore ?? 0} / {item.practiceScore ?? 0} /{' '}
+                            {item.creativityScore ?? 0}
                           </td>
                           <td className="py-3.5 px-4 text-center">
                             <span
@@ -1454,6 +1533,7 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
                               <button
                                 type="button"
                                 onClick={() => {
+                                  setUserSwitchedMode(true);
                                   setSelectedAssessmentId(item.id);
                                   setViewMode('parent');
                                 }}
@@ -1488,32 +1568,40 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
                               {confirmDeleteId === item.id ? (
-                                <div className="flex items-center gap-1 bg-rose-950/60 border border-rose-500/50 rounded-lg px-2 py-1">
+                                <div className="flex items-center gap-1.5 bg-rose-950/70 border border-rose-500/50 rounded-lg px-2.5 py-1 whitespace-nowrap">
                                   <button
                                     type="button"
+                                    disabled={deletingId === item.id}
                                     onClick={async () => {
+                                      setDeletingId(item.id);
                                       try {
                                         await onDeleteAssessment(item.id);
+                                        if (selectedAssessmentId === item.id) {
+                                          setSelectedAssessmentId('');
+                                        }
                                         setConfirmDeleteId(null);
                                         setFeedback({
                                           type: 'info',
-                                          text: `Data penilaian ${item.studentName} telah dihapus.`,
+                                          text: `Data penilaian ${item.studentName} telah dihapus permanen dari Cloud Firestore.`,
                                         });
                                       } catch {
                                         setFeedback({
                                           type: 'error',
                                           text: `Gagal menghapus penilaian ${item.studentName} dari Cloud Firestore.`,
                                         });
+                                      } finally {
+                                        setDeletingId(null);
                                       }
                                     }}
-                                    className="text-[11px] font-bold text-rose-300 hover:text-white"
+                                    className="text-[11px] font-bold text-rose-300 hover:text-white disabled:opacity-50"
                                   >
-                                    Hapus?
+                                    {deletingId === item.id ? 'Menghapus...' : 'Ya, Hapus'}
                                   </button>
                                   <button
                                     type="button"
+                                    disabled={deletingId === item.id}
                                     onClick={() => setConfirmDeleteId(null)}
-                                    className="text-[11px] text-slate-400 hover:text-white ml-1"
+                                    className="text-[11px] text-slate-400 hover:text-white ml-1 disabled:opacity-50"
                                   >
                                     Batal
                                   </button>
@@ -1858,7 +1946,7 @@ export const PenilaianSection: React.FC<PenilaianSectionProps> = ({
                 </h4>
                 <div className="text-xs font-mono text-slate-400 tabular-nums">
                   NO. REG: CERT-{certificateReport.nisn}-
-                  {certificateReport.assessmentDate.replace(/-/g, '')}
+                  {(certificateReport.assessmentDate || '').replace(/-/g, '')}
                 </div>
 
                 <p className="text-xs sm:text-sm text-slate-300 pt-2">

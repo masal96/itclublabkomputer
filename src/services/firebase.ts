@@ -222,20 +222,73 @@ export async function validateFirestoreConnection(): Promise<boolean> {
   }
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+async function fetchCollectionServerFirst(collectionName: string) {
+  try {
+    return await withTimeout(
+      getDocsFromServer(collection(db, collectionName)),
+      12000,
+      `Waktu sinkronisasi ${collectionName} habis.`
+    );
+  } catch (serverErr) {
+    console.warn(`[Firestore] Server fetch ${collectionName} fallback to cache:`, serverErr);
+    return await getDocs(collection(db, collectionName));
+  }
+}
+
+async function hasSeedMeta(metaDocId: string): Promise<boolean> {
+  const metaRef = doc(db, 'settings', metaDocId);
+  try {
+    const snap = await withTimeout(getDocFromServer(metaRef), 8000, 'Meta fetch timeout');
+    return snap.exists();
+  } catch {
+    try {
+      const snap = await getDoc(metaRef);
+      return snap.exists();
+    } catch {
+      return false;
+    }
+  }
+}
+
+async function markSeedMeta(metaDocId: string, extra?: Record<string, unknown>): Promise<void> {
+  try {
+    await setDoc(
+      doc(db, 'settings', metaDocId),
+      sanitizeForFirestore({
+        seeded: true,
+        ...extra,
+      }),
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn(`[Firestore] Note marking ${metaDocId}:`, err);
+  }
+}
+
 // ==========================================
 // 1. STUDENTS (DATA ANGGOTA & KARTU SISWA)
 // ==========================================
-export async function getOrSeedStudents(): Promise<Student[]> {
+export async function getOrSeedStudents(): Promise<Student[] | null> {
   try {
-    const studentsCol = collection(db, 'students');
-    const snapshot = await getDocs(studentsCol);
+    const snapshot = await fetchCollectionServerFirst('students');
 
     if (!snapshot.empty) {
-      const list: Student[] = [];
-      snapshot.forEach((d) => {
-        list.push(d.data() as Student);
-      });
-      return list;
+      markSeedMeta('students_meta', { seededAt: new Date().toISOString() }).catch(() => {});
+      return snapshot.docs.map((d) => ({ ...(d.data() as Student), id: d.id }));
+    }
+
+    if (await hasSeedMeta('students_meta')) {
+      return [];
     }
 
     console.log('[Firestore] Seeding initial students to Firestore server...');
@@ -244,10 +297,11 @@ export async function getOrSeedStudents(): Promise<Student[]> {
       await setDoc(doc(db, 'students', s.id), s);
       seededList.push(s);
     }
+    await markSeedMeta('students_meta', { seededAt: new Date().toISOString() });
     return seededList;
   } catch (err) {
-    console.warn('[Firestore] Error fetching students, using fallback:', err);
-    return INITIAL_STUDENTS;
+    console.warn('[Firestore] Error fetching students:', err);
+    return null;
   }
 }
 
@@ -313,7 +367,12 @@ export async function saveStudentToFirestore(student: Student): Promise<void> {
 
 export async function deleteStudentFromFirestore(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'students', id));
+    await markSeedMeta('students_meta');
+    await withTimeout(
+      deleteDoc(doc(db, 'students', id)),
+      15000,
+      'Gagal menghapus data anggota di Cloud Firestore (timeout).'
+    );
     console.log('[Firestore] Student deleted from server:', id);
   } catch (err) {
     console.error('[Firestore] Failed to delete student:', err);
@@ -328,11 +387,7 @@ export function subscribeToStudents(callback: (students: Student[]) => void): ()
       col,
       (snapshot) => {
         if (!snapshot.empty || !snapshot.metadata.fromCache) {
-          const list: Student[] = [];
-          snapshot.forEach((d) => {
-            list.push(d.data() as Student);
-          });
-          callback(list);
+          callback(snapshot.docs.map((d) => ({ ...(d.data() as Student), id: d.id })));
         }
       },
       (error) => console.warn('[Firestore] Students subscription error:', error)
@@ -347,24 +402,22 @@ export function subscribeToStudents(callback: (students: Student[]) => void): ()
 // ==========================================
 // 2. ATTENDANCE (REKAMAN PRESENSI LAB)
 // ==========================================
-export async function getOrSeedAttendance(): Promise<AttendanceRecord[]> {
+export async function getOrSeedAttendance(): Promise<AttendanceRecord[] | null> {
   try {
     const attCol = collection(db, 'attendance');
     const q = query(attCol, orderBy('timestamp', 'desc'), limit(1000));
-    const snapshot = await getDocs(q);
-
-    if (!snapshot.empty) {
-      const list: AttendanceRecord[] = [];
-      snapshot.forEach((d) => {
-        list.push(d.data() as AttendanceRecord);
-      });
-      return list;
+    let snapshot;
+    try {
+      snapshot = await withTimeout(getDocsFromServer(q), 12000, 'Attendance fetch timeout');
+    } catch {
+      snapshot = await getDocs(q);
     }
 
-    // Check whether attendance was already initialized or intentionally reset
-    const metaRef = doc(db, 'settings', 'attendance_meta');
-    const metaSnap = await getDoc(metaRef);
-    if (metaSnap.exists()) {
+    if (!snapshot.empty) {
+      return snapshot.docs.map((d) => ({ ...(d.data() as AttendanceRecord), id: d.id }));
+    }
+
+    if (await hasSeedMeta('attendance_meta')) {
       console.log('[Firestore] Attendance is empty (already seeded/reset), skipping dummy seed.');
       return [];
     }
@@ -375,11 +428,11 @@ export async function getOrSeedAttendance(): Promise<AttendanceRecord[]> {
       await setDoc(doc(db, 'attendance', a.id), a);
       seeded.push(a);
     }
-    await setDoc(metaRef, { seeded: true, seededAt: new Date().toISOString() }, { merge: true });
+    await markSeedMeta('attendance_meta', { seededAt: new Date().toISOString() });
     return seeded;
   } catch (err) {
-    console.warn('[Firestore] Error fetching attendance, using fallback:', err);
-    return INITIAL_ATTENDANCE;
+    console.warn('[Firestore] Error fetching attendance:', err);
+    return null;
   }
 }
 
@@ -485,17 +538,18 @@ export function subscribeToAttendanceRecords(
 // ==========================================
 // 3. SCHEDULES (JADWAL LAB & IT CLUB)
 // ==========================================
-export async function getOrSeedSchedules(): Promise<ScheduleItem[]> {
+export async function getOrSeedSchedules(): Promise<ScheduleItem[] | null> {
   try {
-    const schedCol = collection(db, 'schedules');
-    const snapshot = await getDocs(schedCol);
+    const snapshot = await fetchCollectionServerFirst('schedules');
 
     if (!snapshot.empty) {
-      const list: ScheduleItem[] = [];
-      snapshot.forEach((d) => {
-        list.push(d.data() as ScheduleItem);
-      });
-      return list;
+      markSeedMeta('schedules_meta', { seededAt: new Date().toISOString() }).catch(() => {});
+      return snapshot.docs.map((d) => ({ ...(d.data() as ScheduleItem), id: d.id }));
+    }
+
+    if (await hasSeedMeta('schedules_meta')) {
+      console.log('[Firestore] Schedules empty (already seeded/reset), skipping demo seed.');
+      return [];
     }
 
     console.log('[Firestore] Seeding initial schedules to Firestore server...');
@@ -504,10 +558,11 @@ export async function getOrSeedSchedules(): Promise<ScheduleItem[]> {
       await setDoc(doc(db, 'schedules', s.id), s);
       seeded.push(s);
     }
+    await markSeedMeta('schedules_meta', { seededAt: new Date().toISOString() });
     return seeded;
   } catch (err) {
-    console.warn('[Firestore] Error fetching schedules, using fallback:', err);
-    return INITIAL_SCHEDULE;
+    console.warn('[Firestore] Error fetching schedules:', err);
+    return null;
   }
 }
 
@@ -529,7 +584,12 @@ export async function saveScheduleToFirestore(schedule: ScheduleItem): Promise<v
           : undefined,
       description: schedule.description ? schedule.description.trim().slice(0, 1000) : undefined,
     });
-    await setDoc(doc(db, 'schedules', cleanId), payload, { merge: true });
+    await markSeedMeta('schedules_meta');
+    await withTimeout(
+      setDoc(doc(db, 'schedules', cleanId), payload, { merge: true }),
+      15000,
+      'Gagal menyimpan jadwal ke Cloud Firestore (timeout).'
+    );
     console.log('[Firestore] Schedule saved to server:', cleanId);
   } catch (err) {
     console.error('[Firestore] Failed to save schedule:', err);
@@ -539,10 +599,46 @@ export async function saveScheduleToFirestore(schedule: ScheduleItem): Promise<v
 
 export async function deleteScheduleFromFirestore(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'schedules', id));
+    await markSeedMeta('schedules_meta');
+    await withTimeout(
+      deleteDoc(doc(db, 'schedules', id)),
+      15000,
+      'Gagal menghapus jadwal dari Cloud Firestore (timeout).'
+    );
     console.log('[Firestore] Schedule deleted from server:', id);
   } catch (err) {
     console.error('[Firestore] Failed to delete schedule:', err);
+    throw err;
+  }
+}
+
+export async function resetSchedulesInFirestore(): Promise<number> {
+  try {
+    const snapshot = await fetchCollectionServerFirst('schedules');
+    const docs = snapshot.docs;
+    const chunkSize = 400;
+    for (let i = 0; i < docs.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const chunk = docs.slice(i, i + chunkSize);
+      for (const d of chunk) {
+        batch.delete(d.ref);
+      }
+      await withTimeout(
+        batch.commit(),
+        15000,
+        'Gagal menghapus daftar jadwal dari Cloud Firestore (timeout).'
+      );
+    }
+
+    await markSeedMeta('schedules_meta', {
+      lastResetAt: new Date().toISOString(),
+      deletedCount: docs.length,
+    });
+
+    console.log(`[Firestore] Reset schedules completed. Deleted ${docs.length} records.`);
+    return docs.length;
+  } catch (err) {
+    console.error('[Firestore] Failed to reset schedules:', err);
     throw err;
   }
 }
@@ -554,11 +650,7 @@ export function subscribeToSchedules(callback: (schedules: ScheduleItem[]) => vo
       col,
       (snapshot) => {
         if (!snapshot.empty || !snapshot.metadata.fromCache) {
-          const list: ScheduleItem[] = [];
-          snapshot.forEach((d) => {
-            list.push(d.data() as ScheduleItem);
-          });
-          callback(list);
+          callback(snapshot.docs.map((d) => ({ ...(d.data() as ScheduleItem), id: d.id })));
         }
       },
       (error) => console.warn('[Firestore] Schedules subscription error:', error)
@@ -573,17 +665,17 @@ export function subscribeToSchedules(callback: (schedules: ScheduleItem[]) => vo
 // ==========================================
 // 4. PORTFOLIOS (PORTOFOLIO KARYA SISWA)
 // ==========================================
-export async function getOrSeedPortfolios(): Promise<PortfolioItem[]> {
+export async function getOrSeedPortfolios(): Promise<PortfolioItem[] | null> {
   try {
-    const portCol = collection(db, 'portfolios');
-    const snapshot = await getDocs(portCol);
+    const snapshot = await fetchCollectionServerFirst('portfolios');
 
     if (!snapshot.empty) {
-      const list: PortfolioItem[] = [];
-      snapshot.forEach((d) => {
-        list.push(d.data() as PortfolioItem);
-      });
-      return list;
+      markSeedMeta('portfolios_meta', { seededAt: new Date().toISOString() }).catch(() => {});
+      return snapshot.docs.map((d) => ({ ...(d.data() as PortfolioItem), id: d.id }));
+    }
+
+    if (await hasSeedMeta('portfolios_meta')) {
+      return [];
     }
 
     console.log('[Firestore] Seeding initial portfolios to Firestore server...');
@@ -592,10 +684,11 @@ export async function getOrSeedPortfolios(): Promise<PortfolioItem[]> {
       await setDoc(doc(db, 'portfolios', p.id), p);
       seeded.push(p);
     }
+    await markSeedMeta('portfolios_meta', { seededAt: new Date().toISOString() });
     return seeded;
   } catch (err) {
-    console.warn('[Firestore] Error fetching portfolios, using fallback:', err);
-    return INITIAL_PORTFOLIO;
+    console.warn('[Firestore] Error fetching portfolios:', err);
+    return null;
   }
 }
 
@@ -627,6 +720,7 @@ export async function savePortfolioToFirestore(portfolio: PortfolioItem): Promis
       date: portfolio.date ? portfolio.date.trim().slice(0, 60) : undefined,
       techTags: cleanTags,
     });
+    await markSeedMeta('portfolios_meta');
     await setDoc(doc(db, 'portfolios', cleanId), payload, { merge: true });
     console.log('[Firestore] Portfolio saved to server:', cleanId);
   } catch (err) {
@@ -637,7 +731,12 @@ export async function savePortfolioToFirestore(portfolio: PortfolioItem): Promis
 
 export async function deletePortfolioFromFirestore(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'portfolios', id));
+    await markSeedMeta('portfolios_meta');
+    await withTimeout(
+      deleteDoc(doc(db, 'portfolios', id)),
+      15000,
+      'Gagal menghapus portofolio di Cloud Firestore (timeout).'
+    );
     console.log('[Firestore] Portfolio deleted from server:', id);
   } catch (err) {
     console.error('[Firestore] Failed to delete portfolio:', err);
@@ -652,11 +751,7 @@ export function subscribeToPortfolios(callback: (portfolios: PortfolioItem[]) =>
       col,
       (snapshot) => {
         if (!snapshot.empty || !snapshot.metadata.fromCache) {
-          const list: PortfolioItem[] = [];
-          snapshot.forEach((d) => {
-            list.push(d.data() as PortfolioItem);
-          });
-          callback(list);
+          callback(snapshot.docs.map((d) => ({ ...(d.data() as PortfolioItem), id: d.id })));
         }
       },
       (error) => console.warn('[Firestore] Portfolios subscription error:', error)
@@ -671,17 +766,17 @@ export function subscribeToPortfolios(callback: (portfolios: PortfolioItem[]) =>
 // ==========================================
 // 5. ACTIVITIES (AGENDA KEGIATAN & WORKSHOP)
 // ==========================================
-export async function getOrSeedActivities(): Promise<ActivityEvent[]> {
+export async function getOrSeedActivities(): Promise<ActivityEvent[] | null> {
   try {
-    const actCol = collection(db, 'activities');
-    const snapshot = await getDocs(actCol);
+    const snapshot = await fetchCollectionServerFirst('activities');
 
     if (!snapshot.empty) {
-      const list: ActivityEvent[] = [];
-      snapshot.forEach((d) => {
-        list.push(d.data() as ActivityEvent);
-      });
-      return list;
+      markSeedMeta('activities_meta', { seededAt: new Date().toISOString() }).catch(() => {});
+      return snapshot.docs.map((d) => ({ ...(d.data() as ActivityEvent), id: d.id }));
+    }
+
+    if (await hasSeedMeta('activities_meta')) {
+      return [];
     }
 
     console.log('[Firestore] Seeding initial activities to Firestore server...');
@@ -690,10 +785,11 @@ export async function getOrSeedActivities(): Promise<ActivityEvent[]> {
       await setDoc(doc(db, 'activities', a.id), a);
       seeded.push(a);
     }
+    await markSeedMeta('activities_meta', { seededAt: new Date().toISOString() });
     return seeded;
   } catch (err) {
-    console.warn('[Firestore] Error fetching activities, using fallback:', err);
-    return INITIAL_ACTIVITIES;
+    console.warn('[Firestore] Error fetching activities:', err);
+    return null;
   }
 }
 
@@ -724,6 +820,7 @@ export async function saveActivityToFirestore(activity: ActivityEvent): Promise<
           ? Math.max(1, Math.min(10000, Math.round(Number(activity.maxParticipants) || 1)))
           : undefined,
     });
+    await markSeedMeta('activities_meta');
     await setDoc(doc(db, 'activities', cleanId), payload, { merge: true });
     console.log('[Firestore] Activity saved to server:', cleanId);
   } catch (err) {
@@ -734,7 +831,12 @@ export async function saveActivityToFirestore(activity: ActivityEvent): Promise<
 
 export async function deleteActivityFromFirestore(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'activities', id));
+    await markSeedMeta('activities_meta');
+    await withTimeout(
+      deleteDoc(doc(db, 'activities', id)),
+      15000,
+      'Gagal menghapus agenda kegiatan di Cloud Firestore (timeout).'
+    );
     console.log('[Firestore] Activity deleted from server:', id);
   } catch (err) {
     console.error('[Firestore] Failed to delete activity:', err);
@@ -749,11 +851,7 @@ export function subscribeToActivities(callback: (activities: ActivityEvent[]) =>
       col,
       (snapshot) => {
         if (!snapshot.empty || !snapshot.metadata.fromCache) {
-          const list: ActivityEvent[] = [];
-          snapshot.forEach((d) => {
-            list.push(d.data() as ActivityEvent);
-          });
-          callback(list);
+          callback(snapshot.docs.map((d) => ({ ...(d.data() as ActivityEvent), id: d.id })));
         }
       },
       (error) => console.warn('[Firestore] Activities subscription error:', error)
@@ -843,17 +941,18 @@ export function subscribeToWhatsAppConfig(
 // ==========================================
 // 7. STUDENT ASSESSMENTS (PENILAIAN & RAPOR IT CLUB)
 // ==========================================
-export async function getOrSeedAssessments(): Promise<StudentAssessment[]> {
+export async function getOrSeedAssessments(): Promise<StudentAssessment[] | null> {
   try {
-    const col = collection(db, 'assessments');
-    const snapshot = await getDocs(col);
+    const snapshot = await fetchCollectionServerFirst('assessments');
 
     if (!snapshot.empty) {
-      const list: StudentAssessment[] = [];
-      snapshot.forEach((d) => {
-        list.push(d.data() as StudentAssessment);
-      });
-      return list;
+      markSeedMeta('assessments_meta', { seededAt: new Date().toISOString() }).catch(() => {});
+      return snapshot.docs.map((d) => ({ ...(d.data() as StudentAssessment), id: d.id }));
+    }
+
+    if (await hasSeedMeta('assessments_meta')) {
+      console.log('[Firestore] Assessments empty (already seeded/reset), skipping demo seed.');
+      return [];
     }
 
     console.log('[Firestore] Seeding initial assessments to Firestore server...');
@@ -862,10 +961,11 @@ export async function getOrSeedAssessments(): Promise<StudentAssessment[]> {
       await setDoc(doc(db, 'assessments', a.id), sanitizeForFirestore(a));
       seeded.push(a);
     }
+    await markSeedMeta('assessments_meta', { seededAt: new Date().toISOString() });
     return seeded;
   } catch (err) {
-    console.warn('[Firestore] Error fetching assessments, using fallback:', err);
-    return INITIAL_ASSESSMENTS;
+    console.warn('[Firestore] Error fetching assessments:', err);
+    return null;
   }
 }
 
@@ -911,7 +1011,12 @@ export async function saveAssessmentToFirestore(assessment: StudentAssessment): 
       waSentAt: assessment.waSentAt ? assessment.waSentAt.trim().slice(0, 64) : undefined,
       updatedAt: (assessment.updatedAt || new Date().toISOString()).trim().slice(0, 64),
     });
-    await setDoc(doc(db, 'assessments', cleanId), payload, { merge: true });
+    await markSeedMeta('assessments_meta');
+    await withTimeout(
+      setDoc(doc(db, 'assessments', cleanId), payload, { merge: true }),
+      15000,
+      'Gagal menyimpan penilaian ke Cloud Firestore (timeout).'
+    );
     console.log('[Firestore] Assessment saved to server:', cleanId);
   } catch (err) {
     console.error('[Firestore] Failed to save assessment to server:', err);
@@ -921,10 +1026,46 @@ export async function saveAssessmentToFirestore(assessment: StudentAssessment): 
 
 export async function deleteAssessmentFromFirestore(id: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'assessments', id));
+    await markSeedMeta('assessments_meta');
+    await withTimeout(
+      deleteDoc(doc(db, 'assessments', id)),
+      15000,
+      'Gagal menghapus penilaian dari Cloud Firestore (timeout).'
+    );
     console.log('[Firestore] Assessment deleted from server:', id);
   } catch (err) {
     console.error('[Firestore] Failed to delete assessment:', err);
+    throw err;
+  }
+}
+
+export async function resetAssessmentsInFirestore(): Promise<number> {
+  try {
+    const snapshot = await fetchCollectionServerFirst('assessments');
+    const docs = snapshot.docs;
+    const chunkSize = 400;
+    for (let i = 0; i < docs.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const chunk = docs.slice(i, i + chunkSize);
+      for (const d of chunk) {
+        batch.delete(d.ref);
+      }
+      await withTimeout(
+        batch.commit(),
+        15000,
+        'Gagal menghapus data penilaian dari Cloud Firestore (timeout).'
+      );
+    }
+
+    await markSeedMeta('assessments_meta', {
+      lastResetAt: new Date().toISOString(),
+      deletedCount: docs.length,
+    });
+
+    console.log(`[Firestore] Reset assessments completed. Deleted ${docs.length} records.`);
+    return docs.length;
+  } catch (err) {
+    console.error('[Firestore] Failed to reset assessments:', err);
     throw err;
   }
 }
@@ -938,11 +1079,7 @@ export function subscribeToAssessments(
       col,
       (snapshot) => {
         if (!snapshot.empty || !snapshot.metadata.fromCache) {
-          const list: StudentAssessment[] = [];
-          snapshot.forEach((d) => {
-            list.push(d.data() as StudentAssessment);
-          });
-          callback(list);
+          callback(snapshot.docs.map((d) => ({ ...(d.data() as StudentAssessment), id: d.id })));
         }
       },
       (error) => console.warn('[Firestore] Assessments subscription error:', error)
@@ -1146,12 +1283,15 @@ export function subscribeToActivityRegistrations(
 // ==========================================
 // 10. LEARNING MODULES & TASK SUBMISSIONS
 // ==========================================
-export async function getOrSeedLearningModules(): Promise<LearningModule[]> {
+export async function getOrSeedLearningModules(): Promise<LearningModule[] | null> {
   try {
-    const colRef = collection(db, 'learning_modules');
-    const snap = await getDocs(colRef);
+    const snap = await fetchCollectionServerFirst('learning_modules');
     if (!snap.empty) {
-      return snap.docs.map((d) => d.data() as LearningModule);
+      markSeedMeta('learning_modules_meta', { seededAt: new Date().toISOString() }).catch(() => {});
+      return snap.docs.map((d) => ({ ...(d.data() as LearningModule), id: d.id }));
+    }
+    if (await hasSeedMeta('learning_modules_meta')) {
+      return [];
     }
     const seeded: LearningModule[] = [];
     for (const m of INITIAL_MODULES) {
@@ -1163,10 +1303,11 @@ export async function getOrSeedLearningModules(): Promise<LearningModule[]> {
       await setDoc(doc(db, 'learning_modules', m.id), payload);
       seeded.push(payload as LearningModule);
     }
+    await markSeedMeta('learning_modules_meta', { seededAt: new Date().toISOString() });
     return seeded;
   } catch (err) {
-    console.warn('[Firestore] Error fetching learning modules, using fallback:', err);
-    return INITIAL_MODULES;
+    console.warn('[Firestore] Error fetching learning modules:', err);
+    return null;
   }
 }
 
@@ -1190,6 +1331,7 @@ export async function saveLearningModuleToFirestore(mod: LearningModule): Promis
       videoUrl: mod.videoUrl ? mod.videoUrl.trim().slice(0, 500) : undefined,
       updatedAt: new Date().toISOString(),
     });
+    await markSeedMeta('learning_modules_meta');
     await setDoc(doc(db, 'learning_modules', cleanId), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `learning_modules/${cleanId}`);
@@ -1198,6 +1340,7 @@ export async function saveLearningModuleToFirestore(mod: LearningModule): Promis
 
 export async function deleteLearningModuleFromFirestore(id: string): Promise<void> {
   try {
+    await markSeedMeta('learning_modules_meta');
     await deleteDoc(doc(db, 'learning_modules', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `learning_modules/${id}`);
@@ -1210,7 +1353,7 @@ export function subscribeToLearningModules(callback: (list: LearningModule[]) =>
       collection(db, 'learning_modules'),
       (snap) => {
         if (!snap.empty || !snap.metadata.fromCache) {
-          callback(snap.docs.map((d) => d.data() as LearningModule));
+          callback(snap.docs.map((d) => ({ ...(d.data() as LearningModule), id: d.id })));
         }
       },
       (err) => console.warn('[Firestore] Learning modules subscription error:', err)
@@ -1501,16 +1644,6 @@ function sortActivityPosts(list: ActivityPost[]): ActivityPost[] {
       return a.pinned ? -1 : 1;
     }
     return (b.createdAt || '').localeCompare(a.createdAt || '');
-  });
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
-  });
-  return Promise.race([promise, timeoutPromise]).finally(() => {
-    if (timer) clearTimeout(timer);
   });
 }
 

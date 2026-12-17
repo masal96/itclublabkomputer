@@ -61,7 +61,7 @@
         "capacity": { "type": "number" },
         "description": { "type": "string" }
       },
-      "required": ["id", "day", "startTime", "endTime", "title", "category", "instructor", "room"]
+      "required": ["id", "day", "startTime", "endTime", "title"]
     },
     "PortfolioItem": {
       "title": "PortfolioItem",
@@ -81,11 +81,11 @@
         "date": { "type": "string" },
         "techTags": { "type": "array" }
       },
-      "required": ["id", "title", "category", "description", "studentAuthors", "gradeClass"]
+      "required": ["id", "title", "description", "studentAuthors"]
     },
     "LabSetting": {
       "title": "LabSetting",
-      "description": "Lab schedule and instructor settings",
+      "description": "Lab schedule, seeding sentinel metadata, and instructor settings",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -93,9 +93,13 @@
         "instructorNip": { "type": "string" },
         "masukTime": { "type": "string" },
         "lateThresholdTime": { "type": "string" },
-        "pulangTime": { "type": "string" }
+        "pulangTime": { "type": "string" },
+        "seeded": { "type": "boolean" },
+        "seededAt": { "type": "string" },
+        "lastResetAt": { "type": "string" },
+        "deletedCount": { "type": "number" }
       },
-      "required": ["id"]
+      "required": []
     },
     "WhatsAppSetting": {
       "title": "WhatsAppSetting",
@@ -129,7 +133,7 @@
         "registeredCount": { "type": "number" },
         "maxParticipants": { "type": "number" }
       },
-      "required": ["id", "title", "date", "time", "location", "description", "speaker", "category", "status", "maxParticipants"]
+      "required": ["id", "title", "description", "status"]
     },
     "StudentAssessment": {
       "title": "StudentAssessment",
@@ -160,7 +164,7 @@
         "waSentAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
-      "required": ["id", "studentId", "studentName", "nisn", "division", "period", "finalScore", "grade", "published"]
+      "required": ["id", "studentId", "studentName", "nisn", "finalScore", "grade", "published"]
     },
     "ActivityRegistration": {
       "title": "ActivityRegistration",

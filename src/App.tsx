@@ -73,6 +73,7 @@ import {
   getOrSeedSchedules,
   saveScheduleToFirestore,
   deleteScheduleFromFirestore,
+  resetSchedulesInFirestore,
   subscribeToSchedules,
   getOrSeedPortfolios,
   savePortfolioToFirestore,
@@ -88,6 +89,7 @@ import {
   getOrSeedAssessments,
   saveAssessmentToFirestore,
   deleteAssessmentFromFirestore,
+  resetAssessmentsInFirestore,
   subscribeToAssessments,
   getPembinaCardFromFirestore,
   subscribeToPembinaCard,
@@ -345,7 +347,7 @@ export default function App() {
 
     // 2. Fetch or seed students & subscribe in real-time
     getOrSeedStudents().then((serverStudents) => {
-      if (serverStudents && serverStudents.length > 0) {
+      if (Array.isArray(serverStudents)) {
         setStudents(serverStudents);
       }
     }).catch((err) => {
@@ -827,14 +829,26 @@ export default function App() {
 
   const handleDeleteSchedule = async (id: string) => {
     const snapshot = scheduleList;
-    setScheduleList((prev) => prev.filter((s) => s.id !== id));
+    const nextList = scheduleList.filter((s) => s.id !== id);
+    setScheduleList(nextList);
     try {
       await deleteScheduleFromFirestore(id);
+      localStorage.setItem('itclub_schedule', JSON.stringify(nextList));
     } catch (err) {
       setScheduleList(snapshot);
       console.error('Error deleting schedule from Firestore:', err);
       throw err;
     }
+  };
+
+  const handleResetSchedules = async (): Promise<number> => {
+    if (admin.role !== 'guru_admin') {
+      throw new Error('Hanya Pembina Utama yang diizinkan menghapus seluruh jadwal.');
+    }
+    const deletedCount = await resetSchedulesInFirestore();
+    setScheduleList([]);
+    localStorage.setItem('itclub_schedule', JSON.stringify([]));
+    return deletedCount;
   };
 
   const handleAddPortfolio = async (item: PortfolioItem) => {
@@ -938,14 +952,26 @@ export default function App() {
 
   const handleDeleteAssessment = async (id: string) => {
     const snapshot = assessments;
-    setAssessments((prev) => prev.filter((a) => a.id !== id));
+    const nextList = assessments.filter((a) => a.id !== id);
+    setAssessments(nextList);
     try {
       await deleteAssessmentFromFirestore(id);
+      localStorage.setItem('itclub_assessments', JSON.stringify(nextList));
     } catch (err) {
       setAssessments(snapshot);
       console.error('Error deleting assessment from Firestore:', err);
       throw err;
     }
+  };
+
+  const handleResetAssessments = async (): Promise<number> => {
+    if (admin.role !== 'guru_admin') {
+      throw new Error('Hanya Pembina Utama yang diizinkan menghapus seluruh data penilaian.');
+    }
+    const deletedCount = await resetAssessmentsInFirestore();
+    setAssessments([]);
+    localStorage.setItem('itclub_assessments', JSON.stringify([]));
+    return deletedCount;
   };
 
   // Learning Modules & Task Submissions Handlers
@@ -1507,6 +1533,7 @@ export default function App() {
             onAddSchedule={handleAddSchedule}
             onUpdateSchedule={handleUpdateSchedule}
             onDeleteSchedule={handleDeleteSchedule}
+            onResetSchedules={handleResetSchedules}
             onOpenAdminModal={() => setAdminModalOpen(true)}
           />
         )}
@@ -1521,6 +1548,7 @@ export default function App() {
             onAddAssessment={handleAddAssessment}
             onUpdateAssessment={handleUpdateAssessment}
             onDeleteAssessment={handleDeleteAssessment}
+            onResetAssessments={handleResetAssessments}
             onOpenAdminModal={() => setAdminModalOpen(true)}
             onOpenVerifyCert={() => {
               setVerifyCertInitialCode('');
