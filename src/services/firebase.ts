@@ -278,6 +278,32 @@ async function markSeedMeta(metaDocId: string, extra?: Record<string, unknown>):
 // ==========================================
 // 1. STUDENTS (DATA ANGGOTA & KARTU SISWA)
 // ==========================================
+export async function fetchStudentsFromServer(): Promise<Student[]> {
+  try {
+    const snapshot = await withTimeout(
+      getDocsFromServer(collection(db, 'students')),
+      12000,
+      'Waktu sinkronisasi data anggota habis.'
+    );
+    return snapshot.docs.map((d) => ({ ...(d.data() as Student), id: d.id }));
+  } catch (serverErr) {
+    console.warn('[Firestore] Direct students fetch failed, trying /api/students fallback:', serverErr);
+    try {
+      const res = await fetch('/api/students');
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          return json.data as Student[];
+        }
+      }
+    } catch (apiErr) {
+      console.warn('[API] /api/students fallback failed:', apiErr);
+    }
+    const cacheSnap = await getDocs(collection(db, 'students'));
+    return cacheSnap.docs.map((d) => ({ ...(d.data() as Student), id: d.id }));
+  }
+}
+
 export async function getOrSeedStudents(): Promise<Student[] | null> {
   try {
     const snapshot = await fetchCollectionServerFirst('students');
@@ -288,6 +314,18 @@ export async function getOrSeedStudents(): Promise<Student[] | null> {
     }
 
     if (await hasSeedMeta('students_meta')) {
+      // Double-check via backend API before accepting an empty list so a transient client view never wipes local state
+      try {
+        const res = await fetch('/api/students');
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+            return json.data as Student[];
+          }
+        }
+      } catch {
+        // ignore and return empty array
+      }
       return [];
     }
 
@@ -300,7 +338,18 @@ export async function getOrSeedStudents(): Promise<Student[] | null> {
     await markSeedMeta('students_meta', { seededAt: new Date().toISOString() });
     return seededList;
   } catch (err) {
-    console.warn('[Firestore] Error fetching students:', err);
+    console.warn('[Firestore] Error fetching students, trying /api/students:', err);
+    try {
+      const res = await fetch('/api/students');
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          return json.data as Student[];
+        }
+      }
+    } catch {
+      // ignore fallback error
+    }
     return null;
   }
 }

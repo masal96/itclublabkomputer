@@ -62,6 +62,7 @@ import {
 
 import {
   validateFirestoreConnection,
+  fetchStudentsFromServer,
   getOrSeedStudents,
   saveStudentToFirestore,
   deleteStudentFromFirestore,
@@ -188,11 +189,14 @@ export default function App() {
     };
   });
 
-  // Students Data with localStorage persistence
+  // Students Data with localStorage persistence (validated as array)
   const [students, setStudents] = useState<Student[]>(() => {
     try {
       const saved = localStorage.getItem('itclub_students');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch {}
     return INITIAL_STUDENTS;
   });
@@ -201,7 +205,10 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>(() => {
     try {
       const saved = localStorage.getItem('itclub_attendance');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch {}
     return INITIAL_ATTENDANCE;
   });
@@ -210,7 +217,10 @@ export default function App() {
   const [scheduleList, setScheduleList] = useState<ScheduleItem[]>(() => {
     try {
       const saved = localStorage.getItem('itclub_schedule');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch {}
     return INITIAL_SCHEDULE;
   });
@@ -219,7 +229,10 @@ export default function App() {
   const [portfolioList, setPortfolioList] = useState<PortfolioItem[]>(() => {
     try {
       const saved = localStorage.getItem('itclub_portfolio');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch {}
     return INITIAL_PORTFOLIO;
   });
@@ -228,7 +241,10 @@ export default function App() {
   const [activityList, setActivityList] = useState<ActivityEvent[]>(() => {
     try {
       const saved = localStorage.getItem('itclub_activities');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch {}
     return INITIAL_ACTIVITIES;
   });
@@ -237,7 +253,10 @@ export default function App() {
   const [assessments, setAssessments] = useState<StudentAssessment[]>(() => {
     try {
       const saved = localStorage.getItem('itclub_assessments');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch {}
     return INITIAL_ASSESSMENTS;
   });
@@ -246,7 +265,10 @@ export default function App() {
   const [learningModules, setLearningModules] = useState<LearningModule[]>(() => {
     try {
       const saved = localStorage.getItem('itclub_modules');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch {}
     return INITIAL_MODULES;
   });
@@ -773,6 +795,13 @@ export default function App() {
     }
   };
 
+  const handleRefreshStudents = async () => {
+    const fresh = await fetchStudentsFromServer();
+    if (Array.isArray(fresh)) {
+      setStudents(fresh);
+    }
+  };
+
   const handleAddStudent = async (newStudent: Student) => {
     setStudents((prev) => [newStudent, ...prev]);
     try {
@@ -1185,6 +1214,17 @@ export default function App() {
         .then((fresh) => {
           setActivityPosts(fresh);
           setIsLoadingActivityPosts(false);
+        })
+        .catch(() => {
+          // ignore silent background refresh failure
+        });
+    }
+    if (tab === 'anggota' || tab === 'kartu' || tab === 'absensi' || tab === 'kas') {
+      fetchStudentsFromServer()
+        .then((fresh) => {
+          if (Array.isArray(fresh) && fresh.length > 0) {
+            setStudents(fresh);
+          }
         })
         .catch(() => {
           // ignore silent background refresh failure
@@ -1615,6 +1655,7 @@ export default function App() {
             onAddStudent={handleAddStudent}
             onUpdateStudent={handleUpdateStudent}
             onDeleteStudent={handleDeleteStudent}
+            onRefreshStudents={handleRefreshStudents}
             onOpenAdminModal={() => setAdminModalOpen(true)}
             onNavigateToCardStudio={() => {
               setActiveTab('kartu');

@@ -35,6 +35,7 @@ interface DataAnggotaSectionProps {
   onAddStudent: (newStudent: Student) => Promise<void> | void;
   onUpdateStudent: (updatedStudent: Student) => Promise<void> | void;
   onDeleteStudent: (id: string) => Promise<void> | void;
+  onRefreshStudents?: () => Promise<void> | void;
   onOpenAdminModal: () => void;
   onNavigateToCardStudio?: (student: Student) => void;
 }
@@ -45,9 +46,11 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
   onAddStudent,
   onUpdateStudent,
   onDeleteStudent,
+  onRefreshStudents,
   onOpenAdminModal,
   onNavigateToCardStudio,
 }) => {
+  const [isRefreshing, setIsRefreshing] = useState(false);
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDivision, setSelectedDivision] = useState<string>('all');
@@ -317,19 +320,19 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
     ];
 
     const rows = students.map((s) => [
-      s.id,
-      `"${s.name}"`,
-      s.nisn,
-      `"${s.class}"`,
-      `"${s.division}"`,
-      s.status,
+      s.id || '',
+      `"${s.name || ''}"`,
+      s.nisn || '',
+      `"${s.class || ''}"`,
+      `"${s.division || ''}"`,
+      s.status || 'Aktif',
       `"${s.position || '-'}"`,
-      s.rfidUid,
-      `"${s.email}"`,
-      `"${s.phone}"`,
+      s.rfidUid || '',
+      `"${s.email || ''}"`,
+      `"${s.phone || ''}"`,
       `"${s.parentName || '-'}"`,
       `"${s.parentPhone || '-'}"`,
-      s.joinedDate,
+      s.joinedDate || '',
     ]);
 
     const csvContent =
@@ -343,17 +346,17 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
     document.body.removeChild(link);
   };
 
-  // Filtered Students
+  // Filtered Students (null-safe for students saved without optional email/phone)
   const filteredStudents = students.filter((s) => {
     const query = searchQuery.toLowerCase().trim();
     const matchQuery =
       !query ||
-      s.name.toLowerCase().includes(query) ||
-      s.nisn.toLowerCase().includes(query) ||
-      s.class.toLowerCase().includes(query) ||
-      s.rfidUid.toLowerCase().includes(query) ||
-      s.email.toLowerCase().includes(query) ||
-      s.phone.toLowerCase().includes(query);
+      (s.name || '').toLowerCase().includes(query) ||
+      (s.nisn || '').toLowerCase().includes(query) ||
+      (s.class || '').toLowerCase().includes(query) ||
+      (s.rfidUid || '').toLowerCase().includes(query) ||
+      (s.email || '').toLowerCase().includes(query) ||
+      (s.phone || '').toLowerCase().includes(query);
 
     const matchDivision = selectedDivision === 'all' || s.division === selectedDivision;
     const matchStatus = selectedStatus === 'all' || s.status === selectedStatus;
@@ -446,6 +449,29 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          {onRefreshStudents && (
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={async () => {
+                setIsRefreshing(true);
+                try {
+                  await onRefreshStudents();
+                  showToast('success', 'Data anggota berhasil disinkronkan dari Cloud Firestore.');
+                } catch {
+                  showToast('error', 'Gagal menyinkronkan data anggota dari Cloud Firestore.');
+                } finally {
+                  setIsRefreshing(false);
+                }
+              }}
+              className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-cyan-300 transition-all shadow-sm disabled:opacity-60"
+              title="Muat ulang data anggota terbaru dari Cloud Firestore"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
+              <span>{isRefreshing ? 'Memuat...' : 'Muat Ulang'}</span>
+            </button>
+          )}
+
           <button
             onClick={handleExportCsv}
             className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/30 text-cyan-300 transition-all shadow-sm"
@@ -580,20 +606,46 @@ export const DataAnggotaSection: React.FC<DataAnggotaSectionProps> = ({
       {filteredStudents.length === 0 ? (
         <div className="p-12 text-center rounded-2xl bg-[#0b1120] border border-slate-800">
           <Users className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-          <h3 className="text-base font-bold text-white mb-1">Tidak Ada Data Anggota Ditemukan</h3>
+          <h3 className="text-base font-bold text-white mb-1">
+            {students.length === 0 ? 'Data Anggota Belum Termuat' : 'Tidak Ada Data Anggota Ditemukan'}
+          </h3>
           <p className="text-xs text-slate-400 max-w-sm mx-auto mb-4">
-            Tidak ada siswa yang cocok dengan filter pencarian "{searchQuery}" atau divisi yang dipilih.
+            {students.length === 0
+              ? 'Daftar anggota belum tampil di perangkat ini. Klik tombol di bawah untuk mengambil ulang data dari Cloud Firestore.'
+              : `Tidak ada siswa yang cocok dengan filter pencarian "${searchQuery}" atau divisi yang dipilih.`}
           </p>
-          <button
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedDivision('all');
-              setSelectedStatus('all');
-            }}
-            className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/30"
-          >
-            Reset Semua Filter
-          </button>
+          {students.length === 0 && onRefreshStudents ? (
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={async () => {
+                setIsRefreshing(true);
+                try {
+                  await onRefreshStudents();
+                  showToast('success', 'Data anggota berhasil dimuat ulang dari Cloud Firestore.');
+                } catch {
+                  showToast('error', 'Gagal memuat ulang data anggota dari Cloud Firestore.');
+                } finally {
+                  setIsRefreshing(false);
+                }
+              }}
+              className="px-4 py-2 text-xs font-semibold rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>{isRefreshing ? 'Memuat...' : 'Muat Ulang dari Cloud'}</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedDivision('all');
+                setSelectedStatus('all');
+              }}
+              className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/30"
+            >
+              Reset Semua Filter
+            </button>
+          )}
         </div>
       ) : viewMode === 'grid' ? (
         // GRID CARD VIEW
